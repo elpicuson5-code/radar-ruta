@@ -30,7 +30,7 @@ button:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid var(
 <style>
 #map{position:fixed;inset:0;background:#0e1116;z-index:0}
 .leaflet-container{background:#0e1116;font:inherit}
-.leaflet-tile-pane{filter:brightness(1.9) contrast(1.15) saturate(1.2)}
+.leaflet-tile-pane.esri{filter:brightness(1.6) contrast(1.2)}
 .leaflet-tile-pane.inv{filter:invert(1) hue-rotate(180deg) brightness(.9) contrast(.95)}
 #mapmsg{position:fixed;z-index:700;left:12px;right:12px;top:50%;transform:translateY(-50%);background:var(--panel);border-radius:18px;padding:14px 16px;font-size:14px;color:var(--ink);box-shadow:0 6px 24px rgba(0,0,0,.5);display:none;text-align:center}
 .leaflet-control-attribution{background:rgba(20,24,30,.7)!important;color:#8892a0!important;font-size:10px}
@@ -153,7 +153,7 @@ textarea{width:100%;min-height:110px;background:#11151a;border:1px solid var(--l
     <textarea id="json"></textarea>
     <div class="r2"><button id="copy">Copiar</button><button id="load">Cargar</button></div>
   </details>
-  <p class="note" style="margin-top:14px">La app solo avisa: la máxima es la del cartel. Tiene que estar en pantalla para funcionar (si abrís Waze u otra app, se pausa el GPS de la página). Mapa © OpenStreetMap © CARTO.</p>
+  <p class="note" style="margin-top:14px">La app solo avisa: la máxima es la del cartel. Tiene que estar en pantalla para funcionar (si abrís Waze u otra app, se pausa el GPS de la página). Mapa © Esri y © OpenStreetMap.</p>
  </div>
 </div>
 
@@ -226,11 +226,12 @@ function mapFail(){const m=$("mapmsg");m.style.display="block";
   setTimeout(()=>m.style.display="none",9000)}
 if(window.L){
   map=L.map("map",{zoomControl:false,attributionControl:true,preferCanvas:true}).setView([-34.83,-55.9],10);
-  const SRC=[["https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",{maxZoom:19,subdomains:"abcd",attribution:"© OpenStreetMap © CARTO"},""],
+  const SRC=[["https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",{maxZoom:16,maxNativeZoom:16,attribution:"© Esri, HERE, Garmin, © OpenStreetMap"},"esri"],
              ["https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,subdomains:"abc",attribution:"© OpenStreetMap"},"inv"]];
   let si=0,errs=0,oks=0,tl=null;
   const useSrc=i=>{tl&&map.removeLayer(tl);errs=0;oks=0;const[u,o,c]=SRC[i];tl=L.tileLayer(u,o).addTo(map);
-    map.getPane("tilePane").classList.toggle("inv",c==="inv");
+    const tp=map.getPane("tilePane");tp.classList.toggle("inv",c==="inv");tp.classList.toggle("esri",c==="esri");
+    if(c==="esri")L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}",{maxZoom:19,maxNativeZoom:16,pane:"overlayPane",opacity:.9}).addTo(map);
     tl.on("tileload",()=>{oks++;$("mapmsg").style.display="none"});
     tl.on("tileerror",()=>{errs++;if(errs>=4&&oks===0){if(si<SRC.length-1){si++;useSrc(si)}else mapFail()}})};
   useSrc(0);setTimeout(()=>{if(oks===0)mapFail()},8000);
