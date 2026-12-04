@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#14181e">
+<title>Radar Ruta</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" type="image/png" href="icon.png">
+<meta name="apple-mobile-web-app-title" content="Radar Ruta">
+<style>
+/* VOICE: navegador nocturno tipo Waze, cero distracciones
+   IDEA: mapa negro a pantalla completa; el borde de la pantalla es el semáforo
+   PICTURE: el mapa con la ruta y los tramos de radar pintados en rojo
+   COLOUR: noche #14181e, paneles #1f252e, celeste Waze #33ccff, rojo #ff3b3b, ámbar #ffb020, verde #1ed760
+   LAYOUT: mapa de fondo; destino arriba; burbuja de velocidad y panel de radar abajo */
+:root{color-scheme:dark;--bg:#14181e;--panel:#1f252e;--panel2:#272e38;--ink:#f4f7fa;--mute:#9aa6b2;--line:#323b47;--cyan:#33ccff;--red:#ff3b3b;--amb:#ffb020;--grn:#1ed760;--st:var(--cyan)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+button{min-height:48px;border-radius:24px;border:0;background:var(--panel2);padding:0 18px;font-weight:700;cursor:pointer}
+button:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid var(--cyan);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#map{position:fixed;inset:0;background:#0e1116;z-index:0}
+.leaflet-container{background:#0e1116;font:inherit}
+.leaflet-tile-pane{filter:brightness(1.9) contrast(1.15) saturate(1.2)}
+.leaflet-tile-pane.inv{filter:invert(1) hue-rotate(180deg) brightness(.9) contrast(.95)}
+#mapmsg{position:fixed;z-index:700;left:12px;right:12px;top:50%;transform:translateY(-50%);background:var(--panel);border-radius:18px;padding:14px 16px;font-size:14px;color:var(--ink);box-shadow:0 6px 24px rgba(0,0,0,.5);display:none;text-align:center}
+.leaflet-control-attribution{background:rgba(20,24,30,.7)!important;color:#8892a0!important;font-size:10px}
+.leaflet-control-attribution a{color:#9ab!important}
+#vig{position:fixed;inset:0;pointer-events:none;z-index:900;transition:box-shadow .4s}
+body.red #vig{box-shadow:inset 0 0 0 9px var(--red),inset 0 0 80px 24px rgba(255,59,59,.7);animation:pulse 1s infinite alternate}
+body.amb #vig{box-shadow:inset 0 0 0 7px var(--amb),inset 0 0 70px 18px rgba(255,176,32,.5)}
+body.grn #vig{box-shadow:inset 0 0 0 5px var(--grn),inset 0 0 50px 10px rgba(30,215,96,.3)}
+body.pur #vig{box-shadow:inset 0 0 0 7px #b46bff,inset 0 0 70px 18px rgba(180,107,255,.45)}
+body.red{--st:var(--red)}body.amb{--st:var(--amb)}body.grn{--st:var(--grn)}body.pur{--st:#c08bff}
+body.over .spd{background:var(--red);color:#fff;animation:blink .6s infinite alternate}body.over .spd span{color:#fff}
+@keyframes blink{to{transform:scale(1.08)}}
+@keyframes pulse{to{box-shadow:inset 0 0 0 13px var(--red),inset 0 0 110px 36px rgba(255,59,59,.85)}}
+.top{position:fixed;z-index:800;left:0;right:0;top:0;padding:max(12px,env(safe-area-inset-top)) 12px 0;display:grid;gap:8px}
+.dest{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;background:var(--panel);border-radius:28px;padding:6px;box-shadow:0 6px 24px rgba(0,0,0,.45)}
+.dest select{min-height:44px;border:0;background:transparent;font-size:16px;font-weight:700;padding:0 12px;width:100%}
+.dest select option{background:var(--panel);color:var(--ink)}
+.dest a{min-height:44px;display:grid;place-items:center;padding:0 14px;border-radius:22px;background:var(--panel2);color:var(--ink);text-decoration:none;font-weight:700;font-size:14px}
+.dest a.wz{background:var(--cyan);color:#062432}
+.pill{justify-self:start;max-width:100%;background:var(--panel);border-radius:22px;padding:9px 14px;font-weight:800;font-size:clamp(17px,4.8vw,22px);line-height:1.15;color:var(--st);box-shadow:0 6px 24px rgba(0,0,0,.45)}
+.pill small{display:block;font-weight:500;font-size:13px;color:var(--mute);margin-top:2px}
+</style>
+<div id="map"></div>
+<div id="vig"></div>
+<div id="mapmsg" role="status"></div>
+<div class="top">
+  <div class="dest">
+    <select id="dest" aria-label="Destino"></select>
+    <a id="waze" class="wz" href="#" rel="noopener">Waze</a>
+    <a id="gmap" href="#" rel="noopener">Maps</a>
+  </div>
+  <div class="pill" id="pill"><span id="status">Tocá «Empezar» para activar el GPS</span><small id="sub">Radares oficiales MTOP, Caminera e Intendencia de Montevideo</small></div>
+</div>
+
+<style>
+.bot{position:fixed;z-index:800;left:0;right:0;bottom:0;padding:0 12px max(12px,env(safe-area-inset-bottom));display:grid;gap:10px;pointer-events:none}
+.bot>*{pointer-events:auto}
+.row1{display:flex;align-items:flex-end;gap:10px}
+.spd{flex:none;width:92px;height:92px;border-radius:50%;background:#fff;color:#111;display:grid;place-items:center;text-align:center;box-shadow:0 6px 24px rgba(0,0,0,.5);border:5px solid var(--st)}
+.spd b{display:block;font-size:34px;line-height:1;font-variant-numeric:tabular-nums}
+.spd span{font-size:11px;font-weight:700;color:#555}
+.card{flex:1;background:var(--panel);border-radius:22px;padding:12px 14px;box-shadow:0 6px 24px rgba(0,0,0,.45)}
+.card .k{font-size:12px;color:var(--mute);font-weight:600}
+.card .d{font-size:clamp(26px,7.5vw,34px);font-weight:800;line-height:1.05;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--st)}
+.card .n{font-weight:700;font-size:15px;line-height:1.2}
+.card .avg{font-size:13px;color:var(--ink);margin-top:4px;font-variant-numeric:tabular-nums}
+.btns{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;background:var(--panel);border-radius:28px;padding:6px;box-shadow:0 6px 24px rgba(0,0,0,.45)}
+.btns button{font-size:14px;padding:0 6px;min-height:46px}
+#start{background:var(--cyan);color:#062432}
+#start.stop{background:#4a1b1f;color:#ffd5d5}
+.gps{font-size:12px;color:var(--mute);text-align:center;text-shadow:0 1px 3px #000}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#556;margin-right:6px;vertical-align:middle}
+.dot.on{background:var(--grn);box-shadow:0 0 8px var(--grn)}
+</style>
+<div class="bot">
+  <div class="row1">
+    <div class="spd" aria-label="Velocidad"><div><b id="spd">--</b><span>km/h</span></div></div>
+    <div class="card">
+      <div class="k">Próximo radar</div>
+      <div class="d" id="dist">--</div>
+      <div class="n" id="rname">—</div>
+      <div class="k" id="rlim"></div>
+      <div class="avg" id="avg"></div>
+    </div>
+  </div>
+  <div class="btns">
+    <button id="start">Empezar</button>
+    <button id="here">📍 Radar</button>
+    <button id="sim">Probar</button>
+    <button id="more">Lista</button>
+  </div>
+  <div class="gps"><span class="dot" id="gdot"></span><span id="gtxt">GPS apagado</span> · <span id="where">—</span> · <span id="ddist">—</span></div>
+</div>
+
+<style>
+#panel{position:fixed;inset:0;z-index:1000;background:var(--bg);overflow-y:auto;padding:max(16px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom));display:none}
+#panel.open{display:block}
+.pw{max-width:600px;margin:0 auto}
+.ph{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px}
+.ph h2{margin:0;font-size:24px}
+.note{font-size:13px;color:var(--mute)}
+.list{display:grid;gap:8px}
+.it{background:var(--panel);border-radius:16px;padding:10px 12px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center}
+.it b{font-size:15px}.it .m{font-size:13px;color:var(--mute)}
+.tag{font-size:12px;padding:2px 9px;border-radius:99px;background:var(--panel2);white-space:nowrap}
+.tag.mtop{color:var(--red)}.tag.cam{color:#ff8a4a}.tag.mvd{color:var(--amb)}.tag.user{color:var(--cyan)}
+.it .ed{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) 76px auto auto;gap:8px}
+.it .ed input.lim{text-align:center}
+.set{background:var(--panel);border-radius:16px;padding:12px 14px;margin:10px 0;display:grid;gap:10px}
+.set label{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.set input[type=number]{width:90px;min-height:44px;background:#11151a;border:1px solid var(--line);border-radius:12px;padding:0 10px;font-size:16px;color:var(--ink)}
+.set input[type=checkbox]{width:24px;height:24px;accent-color:var(--cyan)}
+.tag.port{color:#c08bff}
+.it input{min-height:44px;background:#11151a;border:1px solid var(--line);border-radius:12px;padding:0 10px;font-size:16px;width:100%}
+.it .ed button{min-height:44px;border-radius:12px;padding:0 12px}
+details{background:var(--panel);border-radius:16px;padding:10px 14px;margin-top:10px}
+summary{cursor:pointer;font-weight:700;min-height:32px}
+textarea{width:100%;min-height:110px;background:#11151a;border:1px solid var(--line);border-radius:12px;padding:10px;font-size:14px}
+.r2{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.r2 button{flex:1 1 150px}
+.how{background:var(--panel);border-radius:16px;padding:12px 14px;margin:10px 0}
+.how p{margin:6px 0}
+</style>
+<div id="panel" role="dialog" aria-label="Radares y ajustes">
+ <div class="pw">
+  <div class="ph"><h2>Radares</h2><button id="close">Volver al mapa</button></div>
+  <div class="how">
+    <p><b>Cómo funciona.</b> Cada radar es una zona roja en el mapa (en la Interbalnearia, un <b>tramo</b> «del km X al km Y» sobre la ruta). Al entrar, la pantalla se pone roja y la app te mide la <b>velocidad promedio</b> dentro de la zona; al salir te la dice. 1 km antes te avisa en ámbar (250 m en Montevideo). Los tramos violeta son donde la Intendencia pone radares portátiles: puede haber o no.</p>
+    <p><b>Exceso de velocidad.</b> Si cargás la máxima de un radar, la burbuja se pone roja y suena cuando la pasás dentro de esa zona. El aviso general te avisa en cualquier lado si pasás el límite que elijas.</p>
+    <p class="note">Hoy los radares del MTOP y de Caminera multan por la velocidad en el punto del equipo. El MTOP anunció que también va a multar por velocidad promedio entre dos puntos, pero todavía no hay confirmación de que esté funcionando. La app cubre los dos casos: no aceleres en todo el tramo.</p>
+    <p class="note">Ubicaciones: los 112 del MTOP vienen del mapa oficial del MTOP (geoportal), los de la Intendencia de su mapa oficial, y los 14 de Caminera calculados por kilómetro sobre la ruta (aprox.). Si al pasar ves el equipo en otro lado, tocá <b>📍 Radar</b> y queda exacto. Datos al 4/12/2026.</p>
+  </div>
+  <div class="set">
+    <label><input type="checkbox" id="gon"> Aviso general si paso de <input type="number" id="glim" min="20" max="160" step="5" inputmode="numeric"> km/h</label>
+    <label><input type="checkbox" id="pon"> Avisar tramos portátiles de Montevideo</label>
+  </div>
+  <div class="r2"><button id="mute">Sonido: sí</button><button id="add">+ Radar en mi posición</button><button id="reset">Restaurar lista</button></div>
+  <div class="list" id="list" style="margin-top:10px"></div>
+  <details><summary>Respaldar o pasar la lista a otro teléfono</summary>
+    <p class="note">Copiá este texto y guardalo. Para cargar una lista, pegala y tocá «Cargar».</p>
+    <textarea id="json"></textarea>
+    <div class="r2"><button id="copy">Copiar</button><button id="load">Cargar</button></div>
+  </details>
+  <p class="note" style="margin-top:14px">La app solo avisa: la máxima es la del cartel. Tiene que estar en pantalla para funcionar (si abrís Waze u otra app, se pausa el GPS de la página). Mapa © OpenStreetMap © CARTO.</p>
+ </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+// ---------- Datos (oficiales al 4/12/2026) ----------
+const DEF=[{"t":"port","n":"Camino Cibils entre Carlos María Ramírez y Ruta 1","k":"Control portátil Intendencia (puede o no haber equipo)","pts":[[-34.85276,-56.27094],[-34.87632,-56.26626]],"la":-34.85276,"lo":-56.27094},{"t":"port","n":"César Mayo Gutiérrez desde Abrevadero y Carlos A. López","k":"Control portátil Intendencia (puede o no haber equipo)","pts":[[-34.79399,-56.22443],[-34.78282,-56.22398],[-34.76889,-56.22753]],"la":-34.79399,"lo":-56.22443},{"t":"port","n":"José Llupes entre Córdoba y Av. Gral. Eugenio Garzón","k":"Control portátil Intendencia (puede o no haber equipo)","pts":[[-34.85315,-56.22526],[-34.83804,-56.25193]],"la":-34.85315,"lo":-56.22526},{"t":"port","n":"Uruguayana entre Angel Salvo y Bvar. Artigas","k":"Control portátil Intendencia (puede o no haber equipo)","pts":[[-34.87309,-56.20533],[-34.87146,-56.20785],[-34.86611,-56.21275],[-34.8634,-56.21711]],"la":-34.87309,"lo":-56.20533},{"t":"port","n":"Av. Gral. San Martín entre Fomento y Bvar. Aparicio Saravia","k":"Control portátil Intendencia (puede o no haber equipo)","pts":[[-34.86871,-56.18155],[-34.8616,-56.17837],[-34.85769,-56.1761],[-34.85607,-56.17404],[-34.85174,-56.17112],[-34.84804,-56.17009],[-34.83864,-56.16829],[-34.8355,-56.16837]],"la":-34.86871,"lo":-56.18155},{"t":"port","n":"Cno. Maldonado entre Rafael y Ovidio Fernández Ríos","k":"Control portátil Intendencia (puede o no haber equipo)","pts":[[-34.82863,-56.10875],[-34.83449,-56.1122],[-34.84039,-56.12225]],"la":-34.82863,"lo":-56.10875},{"t":"port","n":"Dámaso Antonio Larrañaga entre José Pedro Varela y Cno. Corrales","k":"Control portátil Intendencia (puede o no haber equipo)","pts":[[-34.86386,-56.15194],[-34.8509,-56.1484]],"la":-34.86386,"lo":-56.15194},{"t":"port","n":"José Pedro Varela entre Bvar. José Batlle y Ordóñez y Cno. Corrales","k":"Control portátil Intendencia (puede o no haber equipo)","pts":[[-34.85872,-56.14362],[-34.86448,-56.1531],[-34.86797,-56.16271]],"la":-34.85872,"lo":-56.14362},{"t":"port","n":"Hipólito Yrigoyen entre Cno. Carrasco y Av. Italia","k":"Control portátil Intendencia (puede o no haber equipo)","pts":[[-34.88704,-56.11016],[-34.88249,-56.11138],[-34.87816,-56.1111],[-34.87615,-56.11203],[-34.87121,-56.11587]],"la":-34.88704,"lo":-56.11016},{"t":"port","n":"Av. Millán entre Cno. Lecocq y Molinos de Raffo","k":"Control portátil Intendencia (puede o no haber equipo)","pts":[[-34.84213,-56.20872],[-34.8228,-56.24147]],"la":-34.84213,"lo":-56.20872},{"t":"port","n":"Bvar. José Batlle y Ordóñez entre Sayago y Cno. Lecocq","k":"Control portátil Intendencia (puede o no haber equipo)","pts":[[-34.83103,-56.21417],[-34.81837,-56.2356]],"la":-34.83103,"lo":-56.21417},{"t":"port","n":"Hocquart entre Batoví y Bvar. Artigas","k":"Control portátil Intendencia (puede o no haber equipo)","pts":[[-34.88885,-56.1657],[-34.88997,-56.1791],[-34.89137,-56.18456]],"la":-34.88885,"lo":-56.1657},{"t":"port","n":"Joaquín Suárez entre Av. Millán y Bvar. Artigas","k":"Control portátil Intendencia (puede o no haber equipo)","pts":[[-34.85799,-56.19641],[-34.86091,-56.19654],[-34.86479,-56.19605],[-34.86881,-56.19656],[-34.87187,-56.1965]],"la":-34.85799,"lo":-56.19641},{"t":"port","n":"Av. Dr. Américo Ricaldoni entre Alfredo Navarro y Luis Ponce","k":"Control portátil Intendencia (puede o no haber equipo)","pts":[[-34.89796,-56.15797],[-34.89892,-56.15663],[-34.89852,-56.15225],[-34.89676,-56.15117],[-34.89369,-56.15106]],"la":-34.89796,"lo":-56.15797},{"t":"port","n":"Carlos María Morales entre Rambla y Av. Gonzalo Ramírez","k":"Control portátil Intendencia (puede o no haber equipo)","pts":[[-34.91457,-56.18011],[-34.91264,-56.1838]],"la":-34.91457,"lo":-56.18011},{"t":"port","n":"Cno. Castro entre Av. Millán y Carlos María de Pena","k":"Control portátil Intendencia (puede o no haber equipo)","pts":[[-34.84958,-56.1984],[-34.85032,-56.20182],[-34.85197,-56.2069],[-34.85323,-56.20853]],"la":-34.84958,"lo":-56.1984},{"t":"port","n":"Alberdi entre Av. Bolivia y Cooper","k":"Control portátil Intendencia (puede o no haber equipo)","pts":[[-34.88562,-56.08227],[-34.88026,-56.0669]],"la":-34.88562,"lo":-56.08227},{"t":"port","n":"Rambla en toda su extensión","k":"Control portátil Intendencia (puede o no haber equipo)","pts":[[-34.87257,-56.22595],[-34.87341,-56.21668],[-34.87578,-56.21018],[-34.87962,-56.20402],[-34.88287,-56.19982],[-34.88537,-56.1983],[-34.88804,-56.19773],[-34.88925,-56.19627],[-34.89086,-56.19554],[-34.89858,-56.1948],[-34.89956,-56.19657],[-34.90269,-56.20591],[-34.90352,-56.20708],[-34.90641,-56.21524],[-34.90998,-56.21411],[-34.91142,-56.21261],[-34.91184,-56.20966],[-34.91028,-56.20358],[-34.91064,-56.20012],[-34.91306,-56.19239],[-34.91547,-56.18703],[-34.91574,-56.18555],[-34.91432,-56.17797],[-34.91467,-56.17119],[-34.91608,-56.16958],[-34.91748,-56.16938],[-34.91863,-56.17016],[-34.91912,-56.171],[-34.92011,-56.17127],[-34.92358,-56.17144],[-34.92438,-56.17119],[-34.9263,-56.16563],[-34.92945,-56.16089],[-34.92072,-56.14939],[-34.91467,-56.14887],[-34.90948,-56.14306],[-34.91002,-56.13737],[-34.90875,-56.13394],[-34.90425,-56.13136],[-34.90524,-56.12673],[-34.90397,-56.12415],[-34.90045,-56.12398],[-34.89693,-56.11712],[-34.89777,-56.1142],[-34.89637,-56.11248],[-34.8958,-56.10579],[-34.89735,-56.1015],[-34.89552,-56.09497],[-34.8951,-56.09171],[-34.89637,-56.07849],[-34.89791,-56.0706],[-34.89946,-56.06631],[-34.89087,-56.05498],[-34.87961,-56.03146]],"la":-34.87257,"lo":-56.22595},{"t":"port","n":"Jujuy entre Gral. Farias y Gral. Luna","k":"Control portátil Intendencia (puede o no haber equipo)","pts":[[-34.87664,-56.19937],[-34.87811,-56.19782],[-34.88085,-56.19671],[-34.88423,-56.19608]],"la":-34.87664,"lo":-56.19937},{"t":"port","n":"General Urquiza entre Dámaso Antonio Larrañaga y Avelino Miranda","k":"Control portátil Intendencia (puede o no haber equipo)","pts":[[-34.89291,-56.1645],[-34.8806,-56.1541],[-34.8793,-56.15248]],"la":-34.89291,"lo":-56.1645},{"t":"port","n":"Avenida Buschental desde Agraciada hasta Atilio Pelossi","k":"Control portátil Intendencia (puede o no haber equipo)","pts":[[-34.85824,-56.20477],[-34.86327,-56.20486],[-34.86701,-56.20729]],"la":-34.85824,"lo":-56.20477},{"t":"port","n":"Ruta 1 entre km 16 y 21","k":"Control portátil Intendencia (puede o no haber equipo)","pts":[[-34.79664,-56.34943],[-34.8045,-56.34247],[-34.80848,-56.34127],[-34.81834,-56.3435],[-34.8225,-56.34312],[-34.82532,-56.34071],[-34.83208,-56.3293]],"la":-34.79664,"lo":-56.34943},{"t":"port","n":"Ruta 5 entre km 8 y 14","k":"Control portátil Intendencia (puede o no haber equipo)","pts":[[-34.79593,-56.26722],[-34.80019,-56.26413],[-34.80756,-56.26168],[-34.81556,-56.25847],[-34.82274,-56.25332],[-34.82447,-56.2516],[-34.82761,-56.251],[-34.8324,-56.25353],[-34.83472,-56.25413],[-34.84631,-56.25396]],"la":-34.79593,"lo":-56.26722},{"t":"port","n":"Ruta 5 entre Km 16 y Km 19","k":"Control portátil Intendencia (puede o no haber equipo)","pts":[[-34.75343,-56.25734],[-34.7774,-56.27279]],"la":-34.75343,"lo":-56.25734},{"t":"port","n":"Ruta 102 entre Km 27 y Km 31","k":"Control portátil Intendencia (puede o no haber equipo)","pts":[[-34.79347,-56.09131],[-34.79357,-56.08758],[-34.79255,-56.07676],[-34.79322,-56.07479],[-34.7941,-56.07341],[-34.7928,-56.07071],[-34.79329,-56.06899],[-34.79495,-56.06732],[-34.80397,-56.05178]],"la":-34.79347,"lo":-56.09131},{"t":"port","n":"Ruta 102 entre Km 34 y Km 37","k":"Control portátil Intendencia (puede o no haber equipo)","pts":[[-34.79469,-56.12442],[-34.79747,-56.15798]],"la":-34.79469,"lo":-56.12442},{"t":"port","n":"Ruta 102 entre Km 40 y Km 45","k":"Control portátil Intendencia (puede o no haber equipo)","pts":[[-34.79517,-56.18954],[-34.79637,-56.19967],[-34.79609,-56.20134],[-34.78016,-56.2322],[-34.77966,-56.23383],[-34.78072,-56.23889]],"la":-34.79517,"lo":-56.18954},{"t":"port","n":"Accesos Oeste entre Cnel. Francisco Tajes y Santín Carlos Rossi","k":"Control portátil Intendencia (puede o no haber equipo)","pts":[[-34.88807,-56.19763],[-34.88442,-56.19831],[-34.88289,-56.19956],[-34.87867,-56.20507],[-34.87515,-56.21147],[-34.87296,-56.2164],[-34.8724,-56.23001],[-34.87437,-56.25258]],"la":-34.88807,"lo":-56.19763},{"t":"port","n":"Dr. Luis P. Lenguas desde Batovi a Arenal Grande","k":"Control portátil Intendencia (puede o no haber equipo)","pts":[[-34.89048,-56.18496],[-34.88938,-56.18129]],"la":-34.89048,"lo":-56.18496},{"t":"port","n":"Nueva Palmira desde Arenal Grande a Bv. Artigas","k":"Control portátil Intendencia (puede o no haber equipo)","pts":[[-34.88938,-56.18129],[-34.88806,-56.16569]],"la":-34.88938,"lo":-56.18129},{"t":"port","n":"Bv. Batlle y Ordóñez en toda su extensión","k":"Control portátil Intendencia (puede o no haber equipo)","pts":[[-34.89926,-56.1229],[-34.89855,-56.12324],[-34.84088,-56.19697],[-34.81837,-56.2356]],"la":-34.89926,"lo":-56.1229},{"t":"port","n":"Av. Bolivia","k":"Control portátil Intendencia (puede o no haber equipo)","pts":[[-34.87235,-56.097],[-34.87967,-56.08524],[-34.88143,-56.08378],[-34.8846,-56.08292],[-34.8877,-56.08017],[-34.88981,-56.07614],[-34.89509,-56.06035]],"la":-34.87235,"lo":-56.097},{"t":"port","n":"Beyrouth","k":"Control portátil Intendencia (puede o no haber equipo)","pts":[[-34.89183,-56.07],[-34.89812,-56.07004]],"la":-34.89183,"lo":-56.07},{"t":"port","n":"Ciudad de París","k":"Control portátil Intendencia (puede o no haber equipo)","pts":[[-34.89436,-56.07275],[-34.89353,-56.07146],[-34.89249,-56.06811]],"la":-34.89436,"lo":-56.07275},{"t":"mtop","n":"Juan Carlos Gomez","k":"Accesos a Montevideo · km 1,530/1,570","la":-34.90251,"lo":-56.20487,"ruta":0,"r":20},{"t":"mtop","n":"Capurro","k":"Accesos a Montevideo · km 2,210/2,220","la":-34.87027,"lo":-56.21911,"ruta":0,"r":5},{"t":"mtop","n":"Refineria","k":"Accesos a Montevideo · km 3,650/3,750","la":-34.87199,"lo":-56.23326,"ruta":0,"r":50},{"t":"mtop","n":"Pantanoso E","k":"Accesos a Montevideo · km 5,100","la":-34.86699,"lo":-56.2462,"ruta":0},{"t":"mtop","n":"Pantanoso S","k":"Accesos a Montevideo · km 5,600","la":-34.86451,"lo":-56.25017,"ruta":0},{"t":"mtop","n":"Santin Carlos Rossi","k":"Accesos a Montevideo · km 5,845","la":-34.86413,"lo":-56.2527,"ruta":0},{"t":"mtop","n":"Basilio Muñoz","k":"Ruta 1 · km 19,865/20,070","la":-34.8006,"lo":-56.34593,"ruta":1,"r":103},{"t":"mtop","n":"Penino a +","k":"Ruta 1 · km 29,000","la":-34.7415,"lo":-56.4445,"ruta":1},{"t":"mtop","n":"Penino a -","k":"Ruta 1 · km 29,360","la":-34.7547,"lo":-56.4243,"ruta":1},{"t":"mtop","n":"Paso Mauricio","k":"Ruta 1 · km 51,571/51,278","la":-34.6448,"lo":-56.6209,"ruta":1,"r":146},{"t":"mtop","n":"Punta de Valdez","k":"Ruta 1 · km 61,336/61,178","la":-34.5905,"lo":-56.7052,"ruta":1,"r":79},{"t":"mtop","n":"Ecilda Paullier S-E","k":"Ruta 1 · km 101,738","la":-34.36628,"lo":-57.0518,"ruta":1},{"t":"mtop","n":"Colonia Valdense","k":"Ruta 1 · km 120,987","la":-34.3362,"lo":-57.2603,"ruta":1},{"t":"mtop","n":"Colonia del Sacramento","k":"Ruta 1 · km 174,210","la":-34.4556,"lo":-57.8156,"ruta":1},{"t":"mtop","n":"Florencio Sanchez","k":"Ruta 2 · km 181,957","la":-33.8773,"lo":-57.3724,"ruta":2},{"t":"mtop","n":"Villa María Acceso","k":"Ruta 3 · km 71,150","la":-34.518,"lo":-56.7613,"ruta":3},{"t":"mtop","n":"Villa María Acceso","k":"Ruta 3 · km 71,785","la":-34.5123,"lo":-56.7623,"ruta":3},{"t":"mtop","n":"San José-Pque Rodó","k":"Ruta 3 · km 92,275 ap","la":-34.3339,"lo":-56.7311,"ruta":3},{"t":"mtop","n":"Trinidad Acceso Sur","k":"Ruta 3 · km 187,090","la":-33.5363,"lo":-56.8887,"ruta":3},{"t":"mtop","n":"Trinidad Acceso N-O","k":"Ruta 3 · km 191,370","la":-33.5128,"lo":-56.9124,"ruta":3},{"t":"mtop","n":"Constancia","k":"Ruta 3 · km 383,490","la":-32.20729,"lo":-58.00403,"ruta":3},{"t":"mtop","n":"Termas Guaviyu","k":"Ruta 3 · km 432,005","la":-31.83994,"lo":-57.88638,"ruta":3},{"t":"mtop","n":"Chapicuy","k":"Ruta 3 · km 453,110","la":-31.65874,"lo":-57.89171,"ruta":3},{"t":"mtop","n":"Guichón","k":"Ruta 4 · km 380,110","la":-32.36073,"lo":-57.2094,"ruta":4},{"t":"mtop","n":"La Redención","k":"Ruta 5 · km 13,322/13,625","la":-34.8008,"lo":-56.26408,"ruta":5,"r":152},{"t":"mtop","n":"Fauquet","k":"Ruta 5 · km 17,541/17,788","la":-34.76732,"lo":-56.26625,"ruta":5,"r":123},{"t":"mtop","n":"Juanicó","k":"Ruta 5 · km 37,480","la":-34.5971,"lo":-56.2619,"ruta":5},{"t":"mtop","n":"Juanicó","k":"Ruta 5 · km 38,131","la":-34.5912,"lo":-56.2629,"ruta":5},{"t":"mtop","n":"Santa Bernardina","k":"Ruta 5 · km 186,392","la":-33.3661,"lo":-56.5091,"ruta":5},{"t":"mtop","n":"Pueblo Centenario","k":"Ruta 5 · km 248,000","la":-32.8251,"lo":-56.4987,"ruta":5},{"t":"mtop","n":"Paso Bonilla","k":"Ruta 5 · km 377,354","la":-31.8105,"lo":-55.9755,"ruta":5},{"t":"mtop","n":"Tacuarembó / Ruta 26 S","k":"Ruta 5 · km 385,972","la":-31.7414,"lo":-55.9825,"ruta":5},{"t":"mtop","n":"Tacuarembó / Ruta 26 N a","k":"Ruta 5 · km 393,020","la":-31.6966,"lo":-55.9412,"ruta":5},{"t":"mtop","n":"Tacuarembó / Ruta 26 N b","k":"Ruta 5 · km 393,605","la":-31.6939,"lo":-55.9387,"ruta":5},{"t":"mtop","n":"Melo / Ruta 7 NE","k":"Ruta 7 · km 1,136","la":-32.3603,"lo":-54.153,"ruta":7},{"t":"mtop","n":"San Jacinto S-O","k":"Ruta 7 · km 52,528","la":-34.54951,"lo":-55.87639,"ruta":7},{"t":"mtop","n":"Tala S","k":"Ruta 7 · km 77,785","la":-34.35012,"lo":-55.76751,"ruta":7},{"t":"mtop","n":"Tala NE","k":"Ruta 7 · km 79,500","la":-34.34112,"lo":-55.75407,"ruta":7},{"t":"mtop","n":"Fray Marcos S","k":"Ruta 7 · km 94,610","la":-34.20591,"lo":-55.74364,"ruta":7},{"t":"mtop","n":"Fray Marcos NE","k":"Ruta 7 · km 97,620/98,078","la":-34.19248,"lo":-55.72891,"ruta":7,"r":229},{"t":"mtop","n":"Casupá SO","k":"Ruta 7 · km 110,240","la":-34.10417,"lo":-55.65793,"ruta":7},{"t":"mtop","n":"Casupá NE","k":"Ruta 7 · km 111,100","la":-34.09801,"lo":-55.65219,"ruta":7},{"t":"mtop","n":"Alejandro Gallinal SO","k":"Ruta 7 · km 142,010","la":-33.86773,"lo":-55.55164,"ruta":7},{"t":"mtop","n":"Alejandro Gallinal NE","k":"Ruta 7 · km 143,910","la":-33.86007,"lo":-55.53642,"ruta":7},{"t":"mtop","n":"José Batlle y Ordoñez Sur","k":"Ruta 7 · km 204,320","la":-33.47344,"lo":-55.15131,"ruta":7},{"t":"mtop","n":"José Batlle y Ordoñez Norte","k":"Ruta 7 · km 205,485","la":-33.46434,"lo":-55.14606,"ruta":7},{"t":"mtop","n":"Cerro Chato Sur","k":"Ruta 7 · km 249,960","la":-33.11258,"lo":-55.13255,"ruta":7},{"t":"mtop","n":"Santa Clara del Olimar Sur","k":"Ruta 7 · km 279,880","la":-32.92414,"lo":-54.95535,"ruta":7},{"t":"mtop","n":"Santa Clara del Olimar Norte","k":"Ruta 7 · km 282,530","la":-32.91778,"lo":-54.93123,"ruta":7},{"t":"mtop","n":"Tupambae Sur","k":"Ruta 7 · km 303,455","la":-32.84124,"lo":-54.76678,"ruta":7},{"t":"mtop","n":"Tupambae Norte","k":"Ruta 7 · km 304,835","la":-32.83654,"lo":-54.75463,"ruta":7},{"t":"mtop","n":"Cerro de las Cuentas","k":"Ruta 7 · km 337,215","la":-32.62295,"lo":-54.59185,"ruta":7},{"t":"mtop","n":"Fraile Muerto S","k":"Ruta 7 · km 350,615","la":-32.51809,"lo":-54.54096,"ruta":7},{"t":"mtop","n":"Fraile Muerto N","k":"Ruta 7 · km 354,415","la":-32.50647,"lo":-54.51482,"ruta":7},{"t":"mtop","n":"Punta de Rieles-Barros Blancos","k":"Ruta 8 · km 13,457/13,385","la":-34.8207,"lo":-56.0999,"ruta":8,"r":36},{"t":"mtop","n":"Punta de Rieles-Barros Blancos","k":"Ruta 8 · km 23,479","la":-34.8222,"lo":-56.1005,"ruta":8},{"t":"mtop","n":"Punta de Rieles-Barros Blancos","k":"Ruta 8 · km 24,410","la":-34.7666,"lo":-56.022,"ruta":8},{"t":"mtop","n":"Punta de Rieles-Barros Blancos","k":"Ruta 8 · km 25,025","la":-34.7612,"lo":-56.014,"ruta":8},{"t":"mtop","n":"Pirarajá / Ruta 8 N","k":"Ruta 8 · km 217,132","la":-33.7429,"lo":-54.7538,"ruta":8},{"t":"mtop","n":"Treinta y Tres / Ruta 8 N","k":"Ruta 8 · km 288,645","la":-33.2024,"lo":-54.3831,"ruta":8},{"t":"mtop","n":"Melo / Ruta 8 S","k":"Ruta 8 · km 391,991","la":-32.3904,"lo":-54.1386,"ruta":8},{"t":"mtop","n":"Melo / Ruta 8 N","k":"Ruta 8 · km 401,886","la":-32.3442,"lo":-54.1683,"ruta":8},{"t":"mtop","n":"Rocha O","k":"Ruta 9 · km 205,380","la":-34.50178,"lo":-54.33249,"ruta":9},{"t":"mtop","n":"Rocha E","k":"Ruta 9 · km 209,409","la":-34.47578,"lo":-54.30481,"ruta":9},{"t":"mtop","n":"Castillos","k":"Ruta 9 · km 264,038","la":-34.2051,"lo":-53.8538,"ruta":9},{"t":"mtop","n":"Chuy","k":"Ruta 9 · km 338,106","la":-33.6941,"lo":-53.4476,"ruta":9},{"t":"mtop","n":"Ecilda Paullier N-E","k":"Ruta 11 · km 14,621","la":-34.35474,"lo":-57.03899,"ruta":11},{"t":"mtop","n":"Juan Soler","k":"Ruta 11 · km 38,923","la":-34.3214,"lo":-56.80828,"ruta":11},{"t":"mtop","n":"Juan Soler","k":"Ruta 11 · km 39,646","la":-34.3248,"lo":-56.80106,"ruta":11},{"t":"mtop","n":"Santa Lucía S-E","k":"Ruta 11 · km 86,573","la":-34.4612,"lo":-56.37803,"ruta":11},{"t":"mtop","n":"Canelones N-O","k":"Ruta 11 · km 96,586","la":-34.52071,"lo":-56.30107,"ruta":11},{"t":"mtop","n":"San Jacinto O","k":"Ruta 11 · km 138,372","la":-34.54562,"lo":-55.87812,"ruta":11},{"t":"mtop","n":"San Jacinto S-E","k":"Ruta 11 · km 139,390","la":-34.55038,"lo":-55.86885,"ruta":11},{"t":"mtop","n":"Tala O","k":"Ruta 12 · km 78,836","la":-34.34331,"lo":-55.77294,"ruta":12},{"t":"mtop","n":"Trinidad Acceso E","k":"Ruta 14 · km 138,644","la":-33.5147,"lo":-56.8833,"ruta":14},{"t":"mtop","n":"Rocha S","k":"Ruta 15 · km 27,482","la":-34.49237,"lo":-54.31465,"ruta":15},{"t":"mtop","n":"Treinta y Tres","k":"Ruta 17 · km 289,350","la":-33.215,"lo":-54.3696,"ruta":17},{"t":"mtop","n":"18 de Julio","k":"Ruta 19 · km 9,970","la":-33.68448,"lo":-53.55135,"ruta":19},{"t":"mtop","n":"Colonia N","k":"Ruta 21 · km 178,500","la":-34.4459,"lo":-57.83753,"ruta":21},{"t":"mtop","n":"Puente s/Río San Salvador","k":"Ruta 21 · km 322,880","la":-33.51714,"lo":-58.19958,"ruta":21},{"t":"mtop","n":"Ismael Cortinas","k":"Ruta 23 · km 149,485","la":-33.9655,"lo":-57.0923,"ruta":23},{"t":"mtop","n":"Río Branco","k":"Ruta 26 · km 84,870","la":-32.60164,"lo":-53.4067,"ruta":26},{"t":"mtop","n":"Melo / Ruta 26 O","k":"Ruta 26 · km 430,679","la":-32.3653,"lo":-54.2122,"ruta":26},{"t":"mtop","n":"La Montañesa","k":"Ruta 34 · km 041,090","la":-34.71694,"lo":-55.87917,"ruta":34},{"t":"mtop","n":"La Montañesa","k":"Ruta 34 · km 042,190","la":-34.72583,"lo":-55.87667,"ruta":34},{"t":"mtop","n":"Campana","k":"Ruta 55 · km 13,340","la":-34.03219,"lo":-57.89992,"ruta":55},{"t":"mtop","n":"Las Piedras N-E","k":"Ruta 67 · km 24,850","la":-34.70738,"lo":-56.2052,"ruta":67},{"t":"mtop","n":"Sauce S-O","k":"Ruta 67 · km 39,395","la":-34.65325,"lo":-56.07495,"ruta":67},{"t":"mtop","n":"Barros Blancos","k":"Ruta 74 · km 25,135","la":-34.75418,"lo":-56.01919,"ruta":74},{"t":"mtop","n":"Ruta 6","k":"Ruta 74 · km 30,510","la":-34.71562,"lo":-56.05148,"ruta":74},{"t":"mtop","n":"Villa Jardines de Pando","k":"Ruta 75 · km 35,175","la":-34.68663,"lo":-55.96809,"ruta":75},{"t":"mtop","n":"Paso a Pache O","k":"Ruta 81 · km 9,815","la":-34.428,"lo":-56.28771,"ruta":81},{"t":"mtop","n":"Paso a Pache E","k":"Ruta 81 · km 10,390","la":-34.4253,"lo":-56.2826,"ruta":81},{"t":"mtop","n":"Paysandú","k":"Ruta 90 · km 5,440","la":-32.32337,"lo":-58.04638,"ruta":90},{"t":"mtop","n":"Arrayanes","k":"Ruta 93 · km 2,552","la":-34.86747,"lo":-55.2409,"ruta":93},{"t":"mtop","n":"La Capuera","k":"Ruta 93 · km 109,603","la":-34.86541,"lo":-55.14121,"ruta":93,"la2":-34.865,"lo2":-55.13799},{"t":"mtop","n":"Barrio Aeroparque","k":"Ruta 101 · km 24,825","la":-34.7961,"lo":-56.0031,"ruta":101},{"t":"mtop","n":"Barrio Aeroparque","k":"Ruta 101 · km 25,541","la":-34.7898,"lo":-56.0016,"ruta":101},{"t":"mtop","n":"Leopolis","k":"Ruta 102 · km 22,900","la":-34.8184,"lo":-56.015,"ruta":102},{"t":"mtop","n":"Parque Martinelli","k":"Ruta 102 · km 24,220","la":-34.8161,"lo":-56.0292,"ruta":102},{"t":"mtop","n":"Los Paraisos","k":"Ruta 102 · km 24,950/25,085","la":-34.8124,"lo":-56.0374,"ruta":102,"r":68},{"t":"mtop","n":"Campeón del Siglo","k":"Ruta 102 · km 27,840","la":-34.7972,"lo":-56.0627,"ruta":102},{"t":"mtop","n":"Camino Cruz del Sur","k":"Ruta 102 · km 31,618/31,516","la":-34.79248,"lo":-56.09788,"ruta":102,"r":51},{"t":"mtop","n":"Av de las Instrucciones","k":"Ruta 102 · km 36,750/36,636","la":-34.79704,"lo":-56.15245,"ruta":102,"r":57},{"t":"mtop","n":"Camino Fauquet","k":"Ruta 102 · km 45,900","la":-34.78283,"lo":-56.24666,"ruta":102},{"t":"mtop","n":"Sauce N-O","k":"Ruta 107 · km 0,394","la":-34.64357,"lo":-56.07021,"ruta":107},{"t":"mtop","n":"Almenara","k":"Interbalnearia · km 22,079/21,826","la":-34.82683,"lo":-56.00173,"ruta":200,"la2":-34.82577,"lo2":-55.99927},{"t":"mtop","n":"Colinas de Solymar","k":"Interbalnearia · km 27,442/27,093","la":-34.80409,"lo":-55.95528,"ruta":200,"la2":-34.80211,"lo2":-55.95232},{"t":"mtop","n":"Neptunia","k":"Interbalnearia · km 35,369/35,210","la":-34.78081,"lo":-55.87463,"ruta":200,"la2":-34.78039,"lo2":-55.87297},{"t":"mtop","n":"Av. Nogueira y Colón","k":"Interbalnearia · km 37,065/36,800","la":-34.77799,"lo":-55.85853,"ruta":200,"la2":-34.77761,"lo2":-55.85567},{"t":"mtop","n":"Marindia","k":"Interbalnearia · km 40,435/40,091","la":-34.77213,"lo":-55.82394,"ruta":200,"la2":-34.77146,"lo2":-55.82026},{"t":"mtop","n":"San Luis","k":"Interbalnearia · km 63 → 64","la":-34.762,"lo":-55.5882,"la2":-34.7705,"lo2":-55.5748,"ruta":200},{"t":"cam","n":"Ruta 1 km 118,5","k":"Policía Caminera · Colonia · ubicado por km (aprox.)","la":-34.33955,"lo":-57.23369},{"t":"cam","n":"Ruta 3 km 140","k":"Policía Caminera · San José · ubicado por km (aprox.)","la":-33.93522,"lo":-56.75261},{"t":"cam","n":"Ruta 5 km 75","k":"Policía Caminera · Florida · ubicado por km (aprox.)","la":-34.28138,"lo":-56.21652},{"t":"cam","n":"Ruta 5 km 338","k":"Policía Caminera · Tacuarembó · ubicado por km (aprox.)","la":-32.1334,"lo":-56.112},{"t":"cam","n":"Ruta 7 km 36","k":"Policía Caminera · Canelones · ubicación dudosa · ubicado por km (aprox.)","la":-34.64924,"lo":-55.97849},{"t":"cam","n":"Ruta 8 km 41,5","k":"Policía Caminera · Canelones · ubicado por km (aprox.)","la":-34.69413,"lo":-55.86346},{"t":"cam","n":"Ruta 8 km 135,1","k":"Policía Caminera · Lavalleja · ubicado por km (aprox.)","la":-34.33728,"lo":-55.09169},{"t":"cam","n":"Ruta 9 km 88,5","k":"Policía Caminera · Maldonado · ubicado por km (aprox.)","la":-34.74836,"lo":-55.39249},{"t":"cam","n":"Ruta 9 km 108","k":"Policía Caminera · Maldonado · ubicado por km (aprox.)","la":-34.77918,"lo":-55.19966},{"t":"cam","n":"Ruta 11 km 113,5","k":"Policía Caminera · Canelones · ubicado por km (aprox.)","la":-34.51063,"lo":-56.13631},{"t":"cam","n":"Interbalnearia km 28,5","k":"Policía Caminera · Canelones · ubicado por km (aprox.)","la":-34.79661,"lo":-55.94423},{"t":"cam","n":"Interbalnearia km 52","k":"Policía Caminera · Canelones · ubicado por km (aprox.)","la":-34.74984,"lo":-55.70186},{"t":"cam","n":"Interbalnearia km 105","k":"Policía Caminera · Maldonado · ubicado por km (aprox.)","la":-34.84589,"lo":-55.18232},{"t":"cam","n":"Las Toscas (móvil)","k":"Interbalnearia km 47,35 · radar móvil, puede no estar","la":-34.76427,"lo":-55.74861,"lim":75},{"t":"mvd","n":"Rambla República del Perú y Basilio Pereyra de la Luz","k":"Intendencia de Montevideo · radar fijo","la":-34.90967,"lo":-56.14044,"fix":true},{"t":"mvd","n":"Rambla Wilson y Av. Dr. Juan A. Cachón","k":"Intendencia de Montevideo · radar fijo","la":-34.91767,"lo":-56.16901,"fix":true},{"t":"mvd","n":"Rambla Rep. de México y Costa Rica","k":"Intendencia de Montevideo · radar fijo","la":-34.89091,"lo":-56.05441,"fix":true},{"t":"mvd","n":"Rambla M. Gandhi y Solano García","k":"Intendencia de Montevideo · radar fijo","la":-34.92492,"lo":-56.15489,"fix":true},{"t":"mvd","n":"Rambla O'Higgins y 18 de Diciembre","k":"Intendencia de Montevideo · radar fijo","la":-34.89615,"lo":-56.1044,"fix":true},{"t":"mvd","n":"Rambla O'Higgins y Motivos de Proteo","k":"Intendencia de Montevideo · radar fijo","la":-34.8951,"lo":-56.08512,"fix":true},{"t":"mvd","n":"Av. Italia y Caldas","k":"Intendencia de Montevideo · radar fijo","la":-34.88716,"lo":-56.11446,"fix":true},{"t":"mvd","n":"Av. Italia y Mataojo","k":"Intendencia de Montevideo · radar fijo","la":-34.88704,"lo":-56.1213,"fix":true},{"t":"mvd","n":"Av. 8 de Octubre y Larravide","k":"Intendencia de Montevideo · radar fijo","la":-34.87409,"lo":-56.13887,"fix":true},{"t":"mvd","n":"Bv. Batlle y Ordóñez y Av. 8 de Octubre","k":"Intendencia de Montevideo · radar fijo","la":-34.87929,"lo":-56.14789,"fix":true},{"t":"mvd","n":"Av. Rivera y Av. Luis P. Ponce","k":"Intendencia de Montevideo · radar fijo","la":-34.90287,"lo":-56.16141,"fix":true},{"t":"mvd","n":"Av. Rivera y E. Arrascaeta","k":"Intendencia de Montevideo · radar fijo","la":-34.89527,"lo":-56.12044,"fix":true},{"t":"mvd","n":"Bv. Artigas y Campisteguy","k":"Intendencia de Montevideo · radar fijo","la":-34.86983,"lo":-56.16893,"fix":true},{"t":"mvd","n":"Bv. Artigas y Pedernal","k":"Intendencia de Montevideo · radar fijo","la":-34.87486,"lo":-56.16705,"fix":true},{"t":"mvd","n":"Bv. Artigas y 21 de Setiembre","k":"Intendencia de Montevideo · radar fijo","la":-34.91297,"lo":-56.16296,"fix":true},{"t":"mvd","n":"Av. Gral. Flores y Salustio","k":"Intendencia de Montevideo · radar fijo","la":-34.84245,"lo":-56.15234,"fix":true},{"t":"mvd","n":"Ferrer Serra y Juan Paullier","k":"Intendencia de Montevideo · radar fijo","la":-34.89507,"lo":-56.16998,"fix":true},{"t":"mvd","n":"Av. Millán y Cisplatina","k":"Intendencia de Montevideo · radar fijo","la":-34.86644,"lo":-56.19237,"fix":true},{"t":"mvd","n":"Matto Grosso y Av. Gral. Eugenio Garzón","k":"Intendencia de Montevideo · radar fijo","la":-34.80991,"lo":-56.22125,"fix":true},{"t":"mvd","n":"Av. Carlos María Ramírez y Camambú","k":"Intendencia de Montevideo · radar fijo","la":-34.86958,"lo":-56.24034,"fix":true},{"t":"mvd","n":"Av. César Mayo Gutiérrez y Cno. Carmelo Colman","k":"Intendencia de Montevideo · radar fijo","la":-34.79747,"lo":-56.22451,"fix":true},{"t":"mvd","n":"Santa Lucía y Joaquín Pose","k":"Intendencia de Montevideo · radar fijo","la":-34.84537,"lo":-56.23718,"fix":true},{"t":"mvd","n":"Av. Uruguay y Vázquez","k":"Intendencia de Montevideo · radar fijo","la":-34.90236,"lo":-56.18477,"fix":true},{"t":"mvd","n":"Bv. Batlle y Ordóñez y Mateo Cabral","k":"Intendencia de Montevideo · radar fijo","la":-34.88576,"lo":-56.13896,"fix":true},{"t":"mvd","n":"Bv. Batlle y Ordóñez e Ibirocahy","k":"Intendencia de Montevideo · radar fijo","la":-34.85175,"lo":-56.18364,"fix":true},{"t":"mvd","n":"Av. Gral. Rondeau y Venezuela","k":"Intendencia de Montevideo · radar fijo","la":-34.89324,"lo":-56.19273,"fix":true},{"t":"mvd","n":"Av. Agraciada y Valentín Gómez","k":"Intendencia de Montevideo · radar fijo","la":-34.86436,"lo":-56.21001,"fix":true},{"t":"mvd","n":"Bv. Artigas y Av. Millán","k":"Intendencia de Montevideo · radar fijo","la":-34.87145,"lo":-56.19021,"fix":true},{"t":"mvd","n":"Cno. Maldonado y Turín","k":"Intendencia de Montevideo · radar fijo","la":-34.83774,"lo":-56.11795,"fix":true},{"t":"mvd","n":"Av. Luis Alberto de Herrera y Cádiz","k":"Intendencia de Montevideo · radar fijo","la":-34.87487,"lo":-56.15845,"fix":true},{"t":"mvd","n":"Gral. Urquiza y Comandante Braga","k":"Intendencia de Montevideo · radar fijo","la":-34.88647,"lo":-56.15908,"fix":true},{"t":"mvd","n":"Av. Cibils y Mirungá","k":"Intendencia de Montevideo · radar fijo","la":-34.84566,"lo":-56.27277,"fix":true},{"t":"mvd","n":"Av. José Belloni y Cno. Petirossi","k":"Intendencia de Montevideo · radar fijo","la":-34.80271,"lo":-56.13661,"fix":true},{"t":"mvd","n":"Av. Cibils y Verdún","k":"Intendencia de Montevideo · radar fijo","la":-34.86652,"lo":-56.26817,"fix":true},{"t":"mvd","n":"Av. Gral. San Martín y Pablo Scremini","k":"Intendencia de Montevideo · radar fijo","la":-34.83226,"lo":-56.16799,"fix":true},{"t":"mvd","n":"José Llupes y Vitoria","k":"Intendencia de Montevideo · radar fijo","la":-34.8514,"lo":-56.22823,"fix":true},{"t":"mvd","n":"Av. Italia y Sepeé","k":"Intendencia de Montevideo · radar fijo","la":-34.88429,"lo":-56.09274,"fix":true},{"t":"mvd","n":"Veracierto e Ing. Agr. José A. Otamendi","k":"Intendencia de Montevideo · radar fijo","la":-34.86427,"lo":-56.12198,"fix":true},{"t":"mvd","n":"Carmelo y Av. Burgues","k":"Intendencia de Montevideo · radar fijo","la":-34.86438,"lo":-56.18677,"fix":true},{"t":"mvd","n":"Bv. Artigas y Canelones","k":"Intendencia de Montevideo · radar fijo","la":-34.90683,"lo":-56.16363,"fix":true},{"t":"mvd","n":"Rambla y Río Negro","k":"Intendencia de Montevideo · radar fijo","la":-34.91266,"lo":-56.1929,"fix":true},{"t":"mvd","n":"Rambla Rep. de México y José Cúneo Perinetti","k":"Intendencia de Montevideo · radar fijo","la":-34.89884,"lo":-56.06444,"fix":true},{"t":"mvd","n":"Juan Jacobo Rousseau y María Stagnero de Munar","k":"Intendencia de Montevideo · radar fijo","la":-34.87606,"lo":-56.14628,"fix":true},{"t":"mvd","n":"Nueva Palmira y Democracia","k":"Intendencia de Montevideo · radar fijo","la":-34.88888,"lo":-56.17695,"fix":true},{"t":"mvd","n":"Jujuy y Entre Ríos","k":"Intendencia de Montevideo · radar fijo","la":-34.88236,"lo":-56.19627,"fix":true},{"t":"mvd","n":"Uruguayana y Enrique Turini","k":"Intendencia de Montevideo · radar fijo","la":-34.86857,"lo":-56.21044,"fix":true},{"t":"mvd","n":"Av. Luis Alberto de Herrera y Ayacucho","k":"Intendencia de Montevideo · radar fijo","la":-34.89402,"lo":-56.14432,"fix":true},{"t":"mvd","n":"Av. Millán y Av. Gral. Eugenio Garzón","k":"Intendencia de Montevideo · radar fijo","la":-34.83463,"lo":-56.22148,"fix":true},{"t":"mvd","n":"Caramurú y Hernani","k":"Intendencia de Montevideo · radar fijo","la":-34.89267,"lo":-56.08577,"fix":true},{"t":"mvd","n":"Av. Joaquín Suárez y Av. Juan Carlos Blanco","k":"Intendencia de Montevideo · radar fijo","la":-34.86373,"lo":-56.19615,"fix":true}];
+// Interbalnearia (trazado OSRM/OpenStreetMap), deltas ×1e5
+const IBD="-3487735,-5605841;173,1913;9,385;17,110;48,103;72,73;96,37;1521,266;115,53;842,539;120,14;115,-35;77,125;196,647;75,130;75,79;161,88;791,183;125,82;53,85;924,2083;597,1661;1842,2758;390,480;84,192;528,2572;-9,184;-196,807;27,754;52,144;249,361;183,326;455,1866;195,1513;1122,6234;6,217;-195,1502;313,2245;40,154;552,1356;855,2529;140,2088;-540,8737;-55,267;-112,250;-1709,2543;-199,328;-791,2656;-452,2358;-4,208;26,202;959,5487;2,228;-366,5231;33,196;362,1055;28,178;-19,166;-58,150;-777,1080;-68,141;-32,180;29,206;241,599;71,117;325,416;79,144;154,380;21,134;-7,145;-65,192;-470,755;-189,399;-109,363;-179,845;-307,910;-43,242;3,263;315,2326;247,1260;-6,189;-95,925;-18,1347;-161,788;-249,517;-379,660;-76,109;-87,81;-343,182;-1105,481;-145,146;-231,401;-74,76;-106,72;-1482,404;-100,46;-88,84;-81,130;-174,400;-521,926;-757,2066;-450,684;-742,923;-435,852;-96,268;-27,155;-4,179;165,1365;135,1519;-39,710;-307,1424;-102,1122;-47,122;-60,93;-329,303;-135,209;-76,244;-26,340;-123,580;-79,321;-195,605;-219,549;-332,610;-261,395;-101,95;-186,77;-164,-2;-172,35;-279,-30;-320,77;-415,42;-106,60;-70,98;-42,163;-30,855;-23,145;-60,140;-300,420;-53,160;-1,191;-28,73;43,91;20,315;-32,793;-71,435;-132,534;-217,722;-291,766;-213,465;-73,110;-247,268;-1336,1625;-915,944;-173,141;-121,70;-167,67;-208,38;-522,-43;-55,-39;-417,-470;-342,-121;-53,-81;-41,-183;34,-110;89,4;17,-123;151,-27;246,95";
+const IB=(()=>{let a=0,b=0;return IBD.split(";").map(x=>{const[p,q]=x.split(",").map(Number);a+=p;b+=q;return[a/1e5,b/1e5]})})();
+// Tamaño de zona (m) y aviso previo (m) por tipo
+const Z={mtop:{m:250,warn:1000,lbl:"MTOP",col:"#ff3b3b"},cam:{m:250,warn:1000,lbl:"Caminera",col:"#ff8a4a"},mvd:{m:90,warn:250,lbl:"Intendencia",col:"#ffb020"},port:{m:40,warn:0,lbl:"Portátil",col:"#b46bff"},user:{m:150,warn:600,lbl:"Tuyo",col:"#33ccff"}};
+const MVD=[-34.9058,-56.1913];
+const DEST=[["Montevideo",-34.9058,-56.1913],["Ciudad de la Costa",-34.8200,-55.9500],["Atlántida",-34.7718,-55.7586],["Parque del Plata",-34.7667,-55.7167],["La Floresta",-34.7567,-55.6814],["Piriápolis",-34.8630,-55.2750],["Pan de Azúcar",-34.7787,-55.2358],["Maldonado",-34.9000,-54.9500],["Punta del Este",-34.9600,-54.9450],["La Barra",-34.9150,-54.8660],["José Ignacio",-34.8433,-54.6347],["Minas",-34.3759,-55.2377],["Rocha",-34.4833,-54.3333],["La Paloma",-34.6627,-54.1636],["Punta del Diablo",-34.0450,-53.5450],["Chuy",-33.6970,-53.4600],["Canelones",-34.5228,-56.2778],["San José de Mayo",-34.3375,-56.7136],["Florida",-34.0956,-56.2142],["Colonia del Sacramento",-34.4626,-57.8400],["Carmelo",-34.0000,-58.2833],["Trinidad",-33.5164,-56.8992],["Durazno",-33.3806,-56.5236],["Mercedes",-33.2524,-58.0305],["Fray Bentos",-33.1325,-58.2956],["Treinta y Tres",-33.2333,-54.3833],["Paysandú",-32.3214,-58.0756],["Melo",-32.3667,-54.1833],["Tacuarembó",-31.7333,-55.9833],["Salto",-31.3833,-57.9667],["Rivera",-30.9053,-55.5508]];
+const KEY="radar-ruta-v5",$=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const zt=r=>Z[r.t]||Z.user;
+let R=[],pos=null,watch=null,simT=null,sound=true,wake=null,ac=null,lastState="",prevD={},lastFix=null,zone=null,lastOver=0;
+let S={gon:true,glim:90,pon:true};
+
+// ---------- Geometría ----------
+function hv(a,b,c,d){const t=Math.PI/180,x=Math.sin((c-a)*t/2)**2+Math.cos(a*t)*Math.cos(c*t)*Math.sin((d-b)*t/2)**2;return 12742000*Math.asin(Math.sqrt(x))}
+function dSegPts(la,lo,A,B){const k=111320,cx=Math.cos(la*Math.PI/180);const ax=(A[1]-lo)*k*cx,ay=(A[0]-la)*k,bx=(B[1]-lo)*k*cx,by=(B[0]-la)*k;
+  const dx=bx-ax,dy=by-ay,L=dx*dx+dy*dy;let f=L?-(ax*dx+ay*dy)/L:0;f=Math.max(0,Math.min(1,f));return Math.hypot(ax+f*dx,ay+f*dy)}
+function dist(la,lo,r){
+  if(r.pts){if(hv(la,lo,r.pts[0][0],r.pts[0][1])>30000)return 1e9;let m=1e12;for(let i=1;i<r.pts.length;i++)m=Math.min(m,dSegPts(la,lo,r.pts[i-1],r.pts[i]));return m}
+  if(r.la2!=null)return dSegPts(la,lo,[r.la,r.lo],[r.la2,r.lo2]);
+  return hv(la,lo,r.la,r.lo)}
+const rad=r=>zt(r).m+(r.la2==null&&!r.pts?(r.r||0):0);
+const segLen=r=>r.la2==null?0:hv(r.la,r.lo,r.la2,r.lo2);
+
+// ---------- Datos guardados ----------
+function load(){try{const s=JSON.parse(localStorage.getItem(KEY));if(Array.isArray(s)&&s.length){R=s}else R=DEF.map(x=>({...x}))}catch(e){R=DEF.map(x=>({...x}))}
+  try{Object.assign(S,JSON.parse(localStorage.getItem(KEY+"-set"))||{})}catch(e){}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(R))}catch(e){}$("json").value=JSON.stringify(R.filter(r=>r.t!=="port"))}
+function saveSet(){try{localStorage.setItem(KEY+"-set",JSON.stringify(S))}catch(e){}}
+function flash(t){$("sub").textContent=t}
+
+// ---------- Lista ----------
+function row(r,i){return `<div class="it"><div><b>${esc(r.n)}</b><div class="m">${esc(r.k||"")}${r.la2!=null?" · tramo "+Math.round(segLen(r)+2*zt(r).m)+" m":""}</div></div>
+ <span class="tag ${Z[r.t]?r.t:"user"}">${zt(r).lbl}${r.fix&&r.t!=="mvd"?" · ajustado":""}</span>
+ ${r.pts?"":`<div class="ed"><input data-i="${i}" value="${esc(r.la.toFixed(5)+", "+r.lo.toFixed(5))}" aria-label="Coordenadas de ${esc(r.n)}"><input class="lim" data-l="${i}" type="number" inputmode="numeric" placeholder="máx" value="${r.lim||""}" aria-label="Velocidad máxima en ${esc(r.n)}"><button data-ok="${i}">Guardar</button><button data-del="${i}" aria-label="Borrar ${esc(r.n)}">✕</button></div>`}</div>`}
+let listOpen={};
+function render(){
+  const grp=(id,f,title,open)=>{const a=R.map((r,i)=>[r,i]).filter(([r])=>f(r));if(!a.length)return"";const o=listOpen[id]??open;
+    return `<details data-g="${id}" ${o?"open":""}><summary>${title} (${a.length})</summary><div class="list" style="margin-top:8px">${o?a.map(([r,i])=>row(r,i)).join(""):""}</div></details>`};
+  const ibR=r=>r.ruta===200||r.ruta===93||/Interbalnearia/.test(r.n+" "+r.k);
+  $("list").innerHTML=grp("ib",r=>(r.t==="mtop"||r.t==="cam")&&ibR(r),"Interbalnearia",true)+grp("mt",r=>r.t==="mtop"&&!ibR(r),"MTOP · otras rutas",false)+grp("cm",r=>r.t==="cam"&&!ibR(r),"Policía Caminera · otras rutas",false)+grp("mv",r=>r.t==="mvd","Montevideo · radares fijos",false)+grp("po",r=>r.t==="port","Montevideo · tramos portátiles",false)+grp("us",r=>!Z[r.t]||r.t==="user","Marcados por vos",true);
+  save();drawRadars()}
+$("list").addEventListener("toggle",e=>{const d=e.target;if(d.dataset&&d.dataset.g){const was=listOpen[d.dataset.g];listOpen[d.dataset.g]=d.open;if(d.open&&!d.querySelector(".it")&&was!==true)render()}},true);
+$("list").addEventListener("click",e=>{const ok=e.target.dataset.ok,del=e.target.dataset.del;
+  if(ok!==undefined){const r=R[ok],v=document.querySelector(`input[data-i="${ok}"]`).value.match(/-?\d+(\.\d+)?/g),l=+document.querySelector(`input[data-l="${ok}"]`).value;
+    if(v&&v.length>=2){const dla=+v[0]-r.la,dlo=+v[1]-r.lo;if(Math.abs(dla)>1e-6||Math.abs(dlo)>1e-6){r.la+=dla;r.lo+=dlo;if(r.la2!=null){r.la2+=dla;r.lo2+=dlo}r.fix=true}}
+    r.lim=l>0?l:undefined;render()}
+  if(del!==undefined){R.splice(+del,1);render()}});
+
+// ---------- Sonido y voz ----------
+function beep(f,ms,n){if(!sound||!ac)return;for(let k=0;k<(n||1);k++){const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+k*(ms/1000+.12);o.frequency.value=f;o.connect(g);g.connect(ac.destination);g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.5,t+.02);g.gain.exponentialRampToValueAtTime(.0001,t+ms/1000);o.start(t);o.stop(t+ms/1000+.05)}}
+function say(t){if(!sound||!("speechSynthesis" in window))return;try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang="es-UY";u.rate=1.05;speechSynthesis.speak(u)}catch(e){}}
+function unlockAudio(){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume();if("speechSynthesis" in window)speechSynthesis.speak(new SpeechSynthesisUtterance(" "))}catch(e){}}
+async function lockScreen(){try{if("wakeLock" in navigator)wake=await navigator.wakeLock.request("screen")}catch(e){}}
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&(watch!==null||simT))lockScreen()});
+
+// ---------- Mapa oscuro ----------
+let map=null,me=null,destMk=null,follow=true,layers=[];
+const routeLine=(()=>{const o=[IB[0]];for(let i=1;i<IB.length;i++){const a=IB[i-1],b=IB[i],n=Math.ceil(hv(a[0],a[1],b[0],b[1])/40);for(let j=1;j<=n;j++)o.push([a[0]+(b[0]-a[0])*j/n,a[1]+(b[1]-a[1])*j/n])}return o})();
+function mapFail(){const m=$("mapmsg");m.style.display="block";
+  m.innerHTML=location.protocol==="file:"?"El mapa no carga porque abriste el archivo directo. Abrilo desde su link <b>https</b>. Los avisos funcionan igual.":"El mapa de calles no carga (sin internet o bloqueado en esta vista). Los avisos funcionan igual.";
+  setTimeout(()=>m.style.display="none",9000)}
+if(window.L){
+  map=L.map("map",{zoomControl:false,attributionControl:true,preferCanvas:true}).setView([-34.83,-55.9],10);
+  const SRC=[["https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",{maxZoom:19,subdomains:"abcd",attribution:"© OpenStreetMap © CARTO"},""],
+             ["https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,subdomains:"abc",attribution:"© OpenStreetMap"},"inv"]];
+  let si=0,errs=0,oks=0,tl=null;
+  const useSrc=i=>{tl&&map.removeLayer(tl);errs=0;oks=0;const[u,o,c]=SRC[i];tl=L.tileLayer(u,o).addTo(map);
+    map.getPane("tilePane").classList.toggle("inv",c==="inv");
+    tl.on("tileload",()=>{oks++;$("mapmsg").style.display="none"});
+    tl.on("tileerror",()=>{errs++;if(errs>=4&&oks===0){if(si<SRC.length-1){si++;useSrc(si)}else mapFail()}})};
+  useSrc(0);setTimeout(()=>{if(oks===0)mapFail()},8000);
+  L.polyline(IB,{color:"#5fd6ff",weight:5,opacity:.5}).addTo(map);
+  map.on("dragstart",()=>{follow=false;setTimeout(()=>follow=true,15000)});
+}
+function zoneLine(r){const m=zt(r).m,pts=routeLine.filter(([a,b])=>dSegPts(a,b,[r.la,r.lo],[r.la2,r.lo2])<=m+15);return pts.length>1?pts:[[r.la,r.lo],[r.la2,r.lo2]]}
+function drawRadars(){if(!map)return;layers.forEach(l=>map.removeLayer(l));layers=[];
+  R.forEach(r=>{const z=zt(r);
+    if(r.pts){if(S.pon)layers.push(L.polyline(r.pts,{color:z.col,weight:6,opacity:.75,dashArray:"8 8"}).bindTooltip(r.n).addTo(map));return}
+    if(r.la2!=null)layers.push(L.polyline(zoneLine(r),{color:z.col,weight:9,opacity:.85,lineCap:"round"}).bindTooltip(r.n+" · "+r.k).addTo(map));
+    else layers.push(L.circle([r.la,r.lo],{radius:rad(r),color:z.col,weight:2,fillOpacity:.3}).bindTooltip(r.n+" · "+r.k).addTo(map));
+    layers.push(L.circleMarker([r.la,r.lo],{radius:r.t==="mvd"?4:5,color:"#fff",weight:1.5,fillColor:z.col,fillOpacity:1}).addTo(map))})}
+
+// ---------- Destino ----------
+const dsel=$("dest");let dest=null;
+DEST.filter(d=>hv(MVD[0],MVD[1],d[1],d[2])<=400000).forEach(d=>{const o=document.createElement("option");o.value=d[0];o.textContent=d[0];dsel.appendChild(o)});
+function setDest(){dest=DEST.find(x=>x[0]===dsel.value)||null;try{localStorage.setItem(KEY+"-dest",dsel.value)}catch(e){}
+  if(dest){$("waze").href=`https://waze.com/ul?ll=${dest[1]},${dest[2]}&navigate=yes`;$("gmap").href=`https://www.google.com/maps/dir/?api=1&destination=${dest[1]},${dest[2]}`;
+    if(map){destMk&&map.removeLayer(destMk);destMk=L.circleMarker([dest[1],dest[2]],{radius:9,color:"#fff",weight:3,fillColor:"#33ccff",fillOpacity:1}).bindTooltip("Destino: "+dest[0]).addTo(map)}}
+  showDest()}
+function showDest(){if(dest&&pos){const k=hv(pos.la,pos.lo,dest[1],dest[2])/1000;$("ddist").textContent=dest[0]+" a "+(k<10?k.toFixed(1):Math.round(k))+" km (línea recta)"}else $("ddist").textContent=dest?dest[0]:"—"}
+dsel.onchange=setDest;
+try{const v=localStorage.getItem(KEY+"-dest");dsel.value=v&&[...dsel.options].some(o=>o.value===v)?v:"Punta del Este"}catch(e){dsel.value="Punta del Este"}
+
+// ---------- Lógica principal ----------
+function fmt(m){return m<1000?Math.round(m/10)*10+" m":(m/1000).toFixed(1)+" km"}
+function update(p){
+  if((p.v==null||p.v<0)&&lastFix&&p.t){const dt=(p.t-lastFix.t)/1000;if(dt>=.8){const d=hv(lastFix.la,lastFix.lo,p.la,p.lo);if(d>(p.acc||20)*.5||dt>3)p.v=d/dt}}
+  const step=lastFix?hv(lastFix.la,lastFix.lo,p.la,p.lo):0;if(p.t)lastFix={la:p.la,lo:p.lo,t:p.t};
+  pos=p;const kmh=p.v==null||p.v<0?null:p.v*3.6;
+  $("spd").textContent=kmh==null?"--":Math.round(kmh);
+  // radar más cercano (sin portátiles) y portátil donde estoy
+  let bi=-1,bd=1e12,eff=1e12,pi=-1;
+  R.forEach((r,i)=>{if(r.pts){if(S.pon&&dist(p.la,p.lo,r)<=rad(r))pi=i;return}const d=dist(p.la,p.lo,r),e=d-rad(r);if(e<eff){eff=e;bd=d;bi=i}});
+  const best=R[bi];let state="grn";
+  if(best){const z=zt(best),appr=prevD[bi]==null||bd<prevD[bi]-2;
+    if(eff<=0)state="red";else if(pi>=0)state="pur";else if(eff<=z.warn&&appr)state="amb";
+    $("dist").textContent=state==="red"?(best.la2!=null?"EN TRAMO":"AHORA"):fmt(Math.max(0,eff));
+    $("rname").textContent=best.n;
+    $("rlim").textContent=(best.lim?"Máxima "+best.lim+" km/h":"Máxima: mirá el cartel")+" · "+z.lbl;prevD={[bi]:bd}}
+  else{if(pi>=0)state="pur"}
+  // promedio dentro de la zona
+  const now=p.t||Date.now();
+  if(state==="red"){if(!zone||zone.i!==bi)zone={i:bi,t0:now,tl:now,dist:0};else{zone.dist+=step;zone.tl=now}
+    const s=(zone.tl-zone.t0)/1000;$("avg").textContent=s>2&&zone.dist>10?"Promedio en la zona: "+Math.round(zone.dist/s*3.6)+" km/h":"Midiendo promedio…"}
+  else if(zone){const s=(zone.tl-zone.t0)/1000,v=s>2?Math.round(zone.dist/s*3.6):null;$("avg").textContent=v?"Última zona ("+R[zone.i]?.n+"): promedio "+v+" km/h":"";if(v)setTimeout(()=>say("Promedio en la zona, "+v),1600);zone=null}
+  else if(state==="pur")$("avg").textContent="Tramo portátil: "+R[pi].n;
+  // exceso de velocidad
+  const lim=state==="red"&&best.lim?best.lim:(S.gon?S.glim:null);
+  const over=kmh!=null&&lim&&kmh>lim+3;
+  if(state!==lastState){document.body.className=state;
+    if(state==="red"){$("status").textContent=(best.t==="mtop"?"RADAR MTOP":best.t==="cam"?"RADAR CAMINERA":"RADAR")+" — no aceleres";beep(880,180,3);say((best.la2!=null?"Entrás al tramo de radar":"Radar")+(best.lim?", máxima "+best.lim:", bajá la velocidad"))}
+    if(state==="amb"){const w=zt(best).warn>=1000;$("status").textContent=(w?"Radar en 1 km":"Radar adelante")+" — bajá la velocidad";beep(660,220,2);say((w?"Radar en un kilómetro, ":"Radar adelante, ")+best.n)}
+    if(state==="pur"){$("status").textContent="Tramo de control portátil — puede haber radar";beep(600,160,2);say("Tramo de control portátil")}
+    if(state==="grn"){$("status").textContent="Sin radar cerca";if(lastState==="red")beep(520,160,1)}
+    lastState=state}
+  if(over){$("status").textContent="¡BAJÁ! "+Math.round(kmh)+" km/h"+(state==="red"&&best.lim?" en zona de "+best.lim:" · límite "+lim);
+    if(now-lastOver>5000){lastOver=now;beep(1200,120,3);say("Bajá la velocidad")}}
+  document.body.classList.toggle("over",!!over);
+  if(!over&&state==="grn")$("status").textContent="Sin radar cerca";
+  if(watch!==null||simT)flash(state==="grn"?(S.gon?"Aviso general a "+S.glim+" km/h":"Respetá la máxima de la ruta"):(state==="pur"?R[pi].n:best.k||best.n));
+  $("gdot").className="dot on";$("gtxt").textContent="GPS activo"+(p.acc?" ±"+Math.round(p.acc)+" m":"");
+  $("where").textContent=p.la.toFixed(4)+", "+p.lo.toFixed(4);
+  if(map){if(!me)me=L.circleMarker([p.la,p.lo],{radius:9,color:"#fff",weight:3,fillColor:"#33ccff",fillOpacity:1}).addTo(map);else me.setLatLng([p.la,p.lo]);if(follow)map.setView([p.la,p.lo],Math.max(map.getZoom(),15),{animate:false})}
+  showDest()}
+
+function stopAll(){if(watch!==null){navigator.geolocation.clearWatch(watch);watch=null}if(simT){clearInterval(simT);simT=null}
+  try{wake&&wake.release()}catch(e){}$("start").textContent="Empezar";$("start").className="";$("sim").textContent="Probar";
+  document.body.className="";lastState="";zone=null;lastFix=null;$("status").textContent="Detenido";}
+
+$("start").onclick=()=>{
+  if(watch!==null){stopAll();return}if(simT)stopAll();
+  unlockAudio();lockScreen();
+  if(!("geolocation" in navigator)){$("status").textContent="Este navegador no tiene GPS";return}
+  $("status").textContent="Buscando señal GPS…";
+  watch=navigator.geolocation.watchPosition(
+    g=>update({la:g.coords.latitude,lo:g.coords.longitude,v:g.coords.speed,acc:g.coords.accuracy,t:g.timestamp}),
+    err=>{$("gdot").className="dot";$("gtxt").textContent="GPS sin señal";$("status").textContent=err.code===1?"Permiso de ubicación denegado":"Sin señal GPS";
+      flash(err.code===1?"Activá el GPS: Ajustes › Privacidad y seguridad › Localización › Safari › «Al usar la app» + «Ubicación exacta»":"Probá al aire libre o esperá unos segundos")},
+    {enableHighAccuracy:true,maximumAge:1000,timeout:15000});
+  $("start").textContent="Detener";$("start").className="stop";
+};
+
+// Simulación: Interbalnearia a 90 km/h (10× más rápido); a los 30 s sube a 110 para probar el aviso de exceso
+$("sim").onclick=()=>{
+  if(simT){stopAll();return}if(watch!==null)stopAll();
+  unlockAudio();lockScreen();
+  const pts=routeLine.filter(p=>p[1]>-56.02);let seg=0,f=0,t=Date.now(),n=0;const dt=.5;
+  simT=setInterval(()=>{n++;const kmh=n>60&&n<90?110:90;let move=kmh/3.6*10*dt;
+    while(move>0&&seg<pts.length-1){const A=pts[seg],B=pts[seg+1],L0=hv(A[0],A[1],B[0],B[1])||.01,left=L0*(1-f);if(move<left){f+=move/L0;move=0}else{move-=left;seg++;f=0}}
+    if(seg>=pts.length-1){stopAll();$("status").textContent="Simulación terminada";return}
+    const A=pts[seg],B=pts[seg+1];t+=dt*10000;update({la:A[0]+(B[0]-A[0])*f,lo:A[1]+(B[1]-A[1])*f,v:kmh/3.6,acc:5,t});
+  },dt*1000);
+  $("sim").textContent="Parar";
+};
+
+$("mute").onclick=()=>{sound=!sound;$("mute").textContent="Sonido: "+(sound?"sí":"no");if(sound)unlockAudio()};
+$("more").onclick=()=>$("panel").classList.add("open");
+$("close").onclick=()=>$("panel").classList.remove("open");
+$("gon").checked=S.gon;$("glim").value=S.glim;$("pon").checked=S.pon;
+$("gon").onchange=()=>{S.gon=$("gon").checked;saveSet()};
+$("glim").onchange=()=>{const v=+$("glim").value;if(v>=20&&v<=160){S.glim=v;saveSet()}else $("glim").value=S.glim};
+$("pon").onchange=()=>{S.pon=$("pon").checked;saveSet();drawRadars()};
+$("here").onclick=()=>{
+  if(!pos||simT){flash("Primero tocá «Empezar» y esperá la señal GPS");return}
+  let bi=-1,bd=1500;R.forEach((r,i)=>{if(r.pts)return;const d=dist(pos.la,pos.lo,r);if(d<bd){bd=d;bi=i}});
+  if(bi>=0){const r=R[bi];if(r.la2!=null){const d1=hv(pos.la,pos.lo,r.la,r.lo),d2=hv(pos.la,pos.lo,r.la2,r.lo2);if(d1<=d2){r.la=pos.la;r.lo=pos.lo}else{r.la2=pos.la;r.lo2=pos.lo}}else{r.la=pos.la;r.lo=pos.lo}r.fix=true;flash("Ajustado: "+r.n)}
+  else{R.push({t:"user",n:"Radar nuevo "+(R.length+1),k:"Marcado por vos",la:pos.la,lo:pos.lo,fix:true});flash("Radar nuevo agregado")}
+  render();beep(990,120,1)};
+$("add").onclick=()=>{if(!pos){flash("Necesito tu posición GPS primero");return}R.push({t:"user",n:"Radar nuevo "+(R.length+1),k:"Marcado por vos",la:pos.la,lo:pos.lo,fix:true});render()};
+$("reset").onclick=()=>{R=DEF.map(x=>({...x}));render()};
+$("copy").onclick=async()=>{try{await navigator.clipboard.writeText($("json").value);$("copy").textContent="Copiado"}catch(e){$("json").select()}};
+// Cargar: reemplaza o suma por nombre (lo que manda el vigilante se puede pegar acá)
+$("load").onclick=()=>{try{const v=JSON.parse($("json").value);if(!Array.isArray(v)||!v.every(r=>typeof r.la==="number"&&typeof r.lo==="number"))throw 0;
+  const clean=r=>({t:Z[r.t]?r.t:"user",n:String(r.n||"Radar"),k:String(r.k||""),la:r.la,lo:r.lo,la2:typeof r.la2==="number"?r.la2:undefined,lo2:typeof r.lo2==="number"?r.lo2:undefined,fix:!!r.fix,lim:typeof r.lim==="number"?r.lim:undefined,r:typeof r.r==="number"?r.r:undefined,ruta:r.ruta});
+  if(v.length>=100){R=v.map(clean).concat(R.filter(r=>r.t==="port"))}else{v.forEach(raw=>{const n=clean(raw),i=R.findIndex(r=>r.n===n.n&&r.t===n.t);if(raw.del){if(i>=0)R.splice(i,1)}else if(i>=0)R[i]={...R[i],...n};else R.push(n)})}
+  render();$("load").textContent="Cargada"}catch(e){$("load").textContent="Texto inválido"}};
+
+load();render();setDest();
+}
+</script>
+</body>
+</html>
