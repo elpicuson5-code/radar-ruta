@@ -302,12 +302,57 @@ dsel.onchange=setDest;
 try{const v=localStorage.getItem(KEY+"-dest");dsel.value=v&&[...dsel.options].some(o=>o.value===v)?v:"Punta del Este"}catch(e){dsel.value="Punta del Este"}
 
 // ---------- Lógica principal ----------
+// ---------- Estimador de velocidad robusto ----------
+// Entrada: {la,lo,acc(m),t(ms),v(m/s|null)}. Salida: {kmh|null, ok(bool confiable), why}
+const SE={h:[],acc:[],last:null,lastT:0,rej:0,over:0};
+function seReset(){SE.h=[];SE.acc=[];SE.last=null;SE.lastT=0;SE.rej=0;SE.over=0}
+function seHv(a,b,c,d){const t=Math.PI/180,x=Math.sin((c-a)*t/2)**2+Math.cos(a*t)*Math.cos(c*t)*Math.sin((d-b)*t/2)**2;return 12742000*Math.asin(Math.sqrt(x))}
+function estSpeed(p){
+  const t=p.t!=null?p.t:Date.now(),acc=p.acc==null?999:p.acc;
+  if(SE.h.length&&t<=SE.h[SE.h.length-1].t)return out(); // fix repetido o viejo
+  // posición imposible (salto de más de 70 m/s + error) respecto a la última buena: se descarta
+  const pv=[...SE.h].reverse().find(q=>!q.bad);let bad=false;
+  if(pv){const dt=(t-pv.t)/1000,d=seHv(pv.la,pv.lo,p.la,p.lo);bad=d-(acc+pv.acc)>70*dt+20}
+  SE.h.push({la:p.la,lo:p.lo,t,acc,bad});
+  if(bad&&p.v==null)return reject("salto de posición");
+  while(SE.h.length&&t-SE.h[0].t>12000)SE.h.shift();
+  if(acc>60)return out("GPS impreciso ±"+Math.round(acc)+" m"); // Wi-Fi / sin GPS: no mostrar velocidad
+  let cand=null,src="";
+  if(p.v!=null&&p.v>=0&&isFinite(p.v)){cand=p.v;src="gps"}
+  else{ // sin velocidad del GPS: centroides de posiciones precisas en una ventana de hasta 10 s (reduce el ruido)
+    const w=SE.h.filter(q=>!q.bad&&q.acc<=40&&t-q.t<=10000);
+    if(w.length>=6&&w[w.length-1].t===t&&t-w[0].t>=6000){const h=Math.floor(w.length/2),A=w.slice(0,h),B=w.slice(w.length-h);
+      const c=L=>({la:L.reduce((s,q)=>s+q.la,0)/L.length,lo:L.reduce((s,q)=>s+q.lo,0)/L.length,t:L.reduce((s,q)=>s+q.t,0)/L.length,acc:L.reduce((s,q)=>s+q.acc,0)/L.length});
+      const a=c(A),b=c(B),dt=(b.t-a.t)/1000,d=seHv(a.la,a.lo,b.la,b.lo),noise=2*((a.acc+b.acc)/2)*Math.sqrt(2/h);
+      if(dt>=2){cand=d<=noise?0:(d-noise*.3)/dt;src="pos"}}
+  }
+  if(cand==null)return out("Calculando velocidad…");
+  if(cand>70)return reject("lectura imposible"); // > 252 km/h
+  // aceleración plausible: hasta ~5 m/s² (0 a 100 en 5,5 s) + 3 m/s de margen
+  if(SE.last!=null){const dt=Math.max(.5,(t-SE.lastT)/1000),lim=5*dt+3;
+    if(Math.abs(cand-SE.last)>lim&&SE.rej<3)return reject("salto de GPS")}
+  SE.rej=0;SE.acc.push(cand);if(SE.acc.length>5)SE.acc.shift();
+  // con velocidad del GPS: valor directo (los saltos ya se descartaron); por posición: mediana de 3
+  const med=src==="gps"?cand:[...SE.acc].sort((a,b)=>a-b)[Math.floor(SE.acc.length/2)];if(src==="gps")SE.acc=[cand];
+  SE.last=med;SE.lastT=t;
+  const ok=(src==="gps"&&acc<=35)||(src==="pos"&&acc<=25);
+  return {kmh:med*3.6,ok,src,why:ok?"":"aprox."};
+  function reject(why){SE.rej++;return SE.last==null?{kmh:null,ok:false,why}:{kmh:SE.last*3.6,ok:false,why}}
+  function out(why){return SE.last!=null&&t-SE.lastT<5000?{kmh:SE.last*3.6,ok:false,why:why||""}:{kmh:null,ok:false,why:why||""}}
+}
+// exceso solo si la velocidad es confiable y se repite en 2 lecturas seguidas
+function overCheck(r,lim){if(!lim||r.kmh==null||!r.ok){SE.over=0;return false}if(r.kmh>lim+3)SE.over++;else SE.over=0;return SE.over>=2}
+
 function fmt(m){return m<1000?Math.round(m/10)*10+" m":(m/1000).toFixed(1)+" km"}
 function update(p){
-  if((p.v==null||p.v<0)&&lastFix&&p.t){const dt=(p.t-lastFix.t)/1000;if(dt>=.8){const d=hv(lastFix.la,lastFix.lo,p.la,p.lo);if(d>(p.acc||20)*.5||dt>3)p.v=d/dt}}
-  const step=lastFix?hv(lastFix.la,lastFix.lo,p.la,p.lo):0;if(p.t)lastFix={la:p.la,lo:p.lo,t:p.t};
-  pos=p;const kmh=p.v==null||p.v<0?null:p.v*3.6;
+  const sr=estSpeed(p),kmh=sr.kmh;
+  // paso para el promedio de zona: solo entre posiciones precisas y plausibles
+  let step=0;if(lastFix&&(p.acc||99)<=40&&lastFix.acc<=40){const dt=Math.max(.5,((p.t||0)-lastFix.t)/1000),d=hv(lastFix.la,lastFix.lo,p.la,p.lo);if(d<=70*dt+20)step=d}
+  if((p.acc||99)<=40)lastFix={la:p.la,lo:p.lo,t:p.t||Date.now(),acc:p.acc||99};
+  if((p.acc||99)>150&&pos){$("gtxt").textContent="GPS muy impreciso ±"+Math.round(p.acc)+" m";return}
+  pos=p;
   $("spd").textContent=kmh==null?"--":Math.round(kmh);
+  document.querySelector(".spd span").textContent=kmh==null?(sr.why&&/impreciso/.test(sr.why)?"sin GPS":"km/h"):(sr.ok?"km/h":"km/h aprox.");
   // radar más cercano (sin portátiles) y portátil donde estoy
   let bi=-1,bd=1e12,eff=1e12,pi=-1;
   R.forEach((r,i)=>{if(r.pts){if(S.pon&&dist(p.la,p.lo,r)<=rad(r))pi=i;return}const d=dist(p.la,p.lo,r),e=d-rad(r);if(e<eff){eff=e;bd=d;bi=i}});
@@ -330,7 +375,7 @@ function update(p){
     $("avg").textContent=`Conexión km ${fk(c.f)} → ${fk(c.t)} (${(c.t-c.f).toFixed(1).replace(".",",")} km) · próximo radar en ${fmt(cc.db)}`+(v?` · promedio ${v} km/h`:"")}else conn=null}
   // exceso de velocidad
   const lim=state==="red"&&best.lim?best.lim:(S.gon?S.glim:null);
-  const over=kmh!=null&&lim&&kmh>lim+3;
+  const over=overCheck(sr,lim);
   document.body.classList.toggle("over",!!over);
   if(state!==lastState){document.body.className=state+(over?" over":"");
     if(state==="red"){$("status").textContent=(best.t==="mtop"?"RADAR MTOP":best.t==="cam"?"RADAR CAMINERA":"RADAR")+" — no aceleres";beep(880,180,3);say((best.la2!=null?"Entrás al tramo de radar":"Radar")+(best.lim?", máxima "+best.lim:", bajá la velocidad"))}
@@ -344,14 +389,14 @@ function update(p){
   document.body.dataset.over=over?"1":"";
   if(!over&&state==="grn")$("status").textContent="Sin radar cerca";
   if(watch!==null||simT)flash(state==="grn"?(S.gon?"Aviso general a "+S.glim+" km/h":"Respetá la máxima de la ruta"):(state==="pur"?R[pi].n:best.k||best.n));
-  $("gdot").className="dot on";$("gtxt").textContent="GPS activo"+(p.acc?" ±"+Math.round(p.acc)+" m":"");
+  $("gdot").className="dot on";$("gtxt").textContent=(sr.why&&/impreciso/.test(sr.why)?"GPS impreciso":"GPS activo")+(p.acc?" ±"+Math.round(p.acc)+" m":"");
   $("where").textContent=p.la.toFixed(4)+", "+p.lo.toFixed(4);
   if(map){if(!me)me=L.circleMarker([p.la,p.lo],{radius:9,color:"#fff",weight:3,fillColor:"#33ccff",fillOpacity:1}).addTo(map);else me.setLatLng([p.la,p.lo]);if(follow)map.setView([p.la,p.lo],Math.max(map.getZoom(),15),{animate:false})}
   showDest()}
 
 function stopAll(){if(watch!==null){navigator.geolocation.clearWatch(watch);watch=null}if(simT){clearInterval(simT);simT=null}
   try{wake&&wake.release()}catch(e){}$("start").textContent="Empezar";$("start").className="";$("sim").textContent="Probar";
-  document.body.className="";lastState="";zone=null;conn=null;lastFix=null;$("status").textContent="Detenido";}
+  document.body.className="";lastState="";zone=null;conn=null;lastFix=null;seReset();$("status").textContent="Detenido";}
 
 // Ayuda de ubicación (iPad/iPhone)
 const UA=navigator.userAgent,isIOS=/iPhone|iPad|iPod/.test(UA)||(/Macintosh/.test(UA)&&navigator.maxTouchPoints>1);
