@@ -163,7 +163,7 @@ textarea{width:100%;min-height:110px;background:#11151a;border:1px solid var(--l
  <div class="pw">
   <div class="ph"><h2>Radares</h2><button id="close">Volver al mapa</button></div>
   <div class="how">
-    <p><b>Cómo funciona.</b> Cada radar es una zona roja en el mapa, y entre dos radares MTOP seguidos de la misma ruta hay un <b>tramo</b> (por ejemplo Almenara → Colinas de Solymar): ahí se mediría la velocidad promedio, así que la pantalla queda roja en todo el tramo. Cuando el MTOP lo publica con dos kilómetros (por ejemplo 21,826/22,079: un equipo por sentido) es un <b>tramo</b> «del km X al km Y». Al entrar, la pantalla se pone roja y la app te mide la <b>velocidad promedio</b> dentro de la zona; al salir te la dice. Te avisa en ámbar, con sonido y voz, 2 km antes de cada radar de ruta (MTOP y Caminera) y 500 m antes en la ciudad (radares de la Intendencia). Los tramos violeta son donde la Intendencia pone radares portátiles: puede haber o no.</p>
+    <p><b>Cómo funciona.</b> Cada radar es una zona roja en el mapa, y entre dos radares MTOP seguidos de la misma ruta hay un <b>posible tramo de promedio</b> (por ejemplo Almenara → Colinas de Solymar). Hoy ninguno multa por promedio; la app los marca en rojo por si el MTOP lo activa y te muestra tu promedio en vivo. Cuando el MTOP lo publica con dos kilómetros (por ejemplo 21,826/22,079: un equipo por sentido) es un <b>tramo</b> «del km X al km Y». Al entrar, la pantalla se pone roja y la app te mide la <b>velocidad promedio</b> dentro de la zona; al salir te la dice. Te avisa en ámbar, con sonido y voz, 2 km antes de cada radar de ruta (MTOP y Caminera) y 500 m antes en la ciudad (radares de la Intendencia). Los tramos violeta son donde la Intendencia pone radares portátiles: puede haber o no.</p>
     <p><b>Exceso de velocidad.</b> Si cargás la máxima de un radar, la burbuja se pone roja y suena cuando la pasás dentro de esa zona. El aviso general te avisa en cualquier lado si pasás el límite que elijas.</p>
     <p class="note">Hoy los radares del MTOP y de Caminera multan por la velocidad en el punto del equipo. El MTOP anunció que también va a multar por velocidad promedio entre dos puntos, pero todavía no hay confirmación de que esté funcionando. La app cubre los dos casos: no aceleres en todo el tramo.</p>
     <p class="note">Ubicaciones: los del MTOP vienen del mapa oficial del MTOP (geoportal), con los tramos ubicados con sus postes kilométricos oficiales, los de la Intendencia de su mapa oficial, y los 14 de Caminera calculados por kilómetro sobre la ruta (aprox.). Si al pasar ves el equipo en otro lado, tocá <b>📍 Radar</b> y queda exacto. Datos al 4/12/2026.</p>
@@ -173,11 +173,11 @@ textarea{width:100%;min-height:110px;background:#11151a;border:1px solid var(--l
     <label><input type="checkbox" id="pon"> Avisar tramos portátiles de Montevideo</label>
     <label><input type="checkbox" id="monly"> Alertas solo de radares MTOP (ignora Caminera, Intendencia y portátiles)</label>
     <label><input type="checkbox" id="ahead" checked> Avisar solo los radares que tengo adelante (según hacia dónde voy)</label>
-    <label><input type="checkbox" id="tramo" checked> Pantalla roja en todo el tramo entre dos radares MTOP (velocidad promedio)</label>
+    <label><input type="checkbox" id="tramo" checked> Pantalla roja en los posibles tramos de promedio entre radares MTOP (todavía no activos)</label>
   </div>
   <div class="r2"><button id="mute">Sonido: sí</button><button id="add">+ Radar en mi posición</button><button id="reset">Restaurar lista</button></div>
-  <h3 style="margin:18px 0 6px">Tramos MTOP (radar → radar)</h3>
-  <p class="note">Radares MTOP consecutivos de la misma ruta, con su kilómetro oficial. En el mapa son los tramos rojos siguiendo la ruta (la primera vez que los ves, la forma exacta del camino se descarga y queda guardada). Se descartan los pares donde el km oficial no coincide con la ubicación del equipo. Hoy ningún organismo publicó cuáles pares miden velocidad promedio: el MTOP lo está evaluando y Maldonado va a probarlo en la Perimetral. Si lo activan, lo más probable es que usen pares como estos. El vigilante diario te avisa si se publican.</p>
+  <h3 style="margin:18px 0 6px">Posibles tramos de velocidad promedio (radar MTOP → radar MTOP)</h3>
+  <p class="note"><b>Ninguno está activo todavía:</b> hoy en Uruguay ningún radar multa por velocidad promedio. Son los radares MTOP consecutivos de la misma ruta, con su kilómetro oficial: si el MTOP activa el sistema, lo más probable es que use pares así. Podés cargar la máxima de cada tramo (casillero «máx») y la app compara tu promedio con esa velocidad. En el mapa son los tramos rojos siguiendo la ruta (la primera vez que los ves, la forma exacta del camino se descarga y queda guardada). Se descartan los pares donde el km oficial no coincide con la ubicación del equipo. Hoy ningún organismo publicó cuáles pares miden velocidad promedio: el MTOP lo está evaluando y Maldonado va a probarlo en la Perimetral. Si lo activan, lo más probable es que usen pares como estos. El vigilante diario te avisa si se publican.</p>
   <div class="list" id="conn"></div>
   <h3 style="margin:18px 0 6px">Radares</h3>
   <div class="list" id="list" style="margin-top:10px"></div>
@@ -238,6 +238,8 @@ function crFetch(){if(crBusy||!crQ.length)return;const c=crQ.shift(),k=ckey(c);i
     const g=j.routes&&j.routes[0];if(g&&g.distance<c.len*1.6+800){CR[k]=g.geometry.coordinates.map(([lo,la])=>[+la.toFixed(5),+lo.toFixed(5)]);try{localStorage.setItem("radar-ruta-cr",JSON.stringify(CR))}catch(e){}drawRadars()}})
   .catch(()=>{}).finally(()=>{crBusy=false;setTimeout(crFetch,1100)})}
 const LC={};
+let TL={};try{TL=JSON.parse(localStorage.getItem("radar-ruta-tl")||"{}")}catch(e){}
+const tlim=c=>TL[ckey(c)]||(S.gon?S.glim:null);
 function tramoLine(c){const k=ckey(c);if(LC[k]&&(LC[k].real||!CR[k]))return LC[k].pts;const pts=connLine(c);LC[k]={pts,real:c.ru===200||!!CR[k]};return pts}
 function polyD(la,lo,P){let m=1e12;for(let i=1;i<P.length;i++)m=Math.min(m,dSegPts(la,lo,P[i-1],P[i]));return m}
 function inTramo(p){let best=null;for(const c of CONN){const da=hv(p.la,p.lo,c.A[0],c.A[1]),db=hv(p.la,p.lo,c.B[0],c.B[1]);if(da+db>c.len*1.5+600)continue;
@@ -264,11 +266,12 @@ function render(){buildConn();
     return `<details data-g="${id}" ${o?"open":""}><summary>${title} (${a.length})</summary><div class="list" style="margin-top:8px">${o?a.map(([r,i])=>row(r,i)).join(""):""}</div></details>`};
   const ibR=r=>r.ruta===200||r.ruta===93||/Interbalnearia/.test(r.n);
   const cg=(c0,title,open)=>{const L=CONN.filter(c=>c0(c.ru));if(!L.length)return"";const o=listOpen["c"+title]??open;
-    return `<details data-g="c${esc(title)}" ${o?"open":""}><summary>Conexiones · ${esc(title)} (${L.length})</summary><div class="list" style="margin-top:8px">${o?L.map(c=>`<div class="it"><div><b>km ${fk(c.f)} → km ${fk(c.t)}</b><div class="m">${esc(c.a.n)} → ${esc(c.b.n)}</div></div><span class="tag mtop">${(c.t-c.f).toFixed(1).replace(".",",")} km</span></div>`).join(""):""}</div></details>`};
+    return `<details data-g="c${esc(title)}" ${o?"open":""}><summary>Conexiones · ${esc(title)} (${L.length})</summary><div class="list" style="margin-top:8px">${o?L.map(c=>`<div class="it"><div><b>km ${fk(c.f)} → km ${fk(c.t)}</b><div class="m">${esc(c.a.n)} → ${esc(c.b.n)} · ${(c.t-c.f).toFixed(1).replace(".",",")} km</div></div><span class="tag mtop">posible</span><div class="ed" style="grid-template-columns:minmax(0,1fr) 90px"><span class="m" style="align-self:center">Máxima del tramo (km/h)</span><input class="lim tl" data-ck="${esc(ckey(c))}" type="number" inputmode="numeric" placeholder="${S.gon?S.glim:"máx"}" value="${TL[ckey(c)]||""}" aria-label="Máxima del tramo km ${fk(c.f)} a ${fk(c.t)}"></div></div>`).join(""):""}</div></details>`};
   const conns=cg(r=>r===200,"Interbalnearia",true)+[...new Set(CONN.map(c=>c.ru))].filter(r=>r!==200).sort((a,b)=>a-b).map(r=>cg(x=>x===r,rn(r),false)).join("");
   $("conn").innerHTML=conns;
   $("list").innerHTML=grp("ib",r=>(r.t==="mtop"||r.t==="cam")&&ibR(r),"Interbalnearia",true)+grp("mt",r=>r.t==="mtop"&&!ibR(r),"MTOP · otras rutas",false)+grp("cm",r=>r.t==="cam"&&!ibR(r),"Policía Caminera · otras rutas",false)+grp("mv",r=>r.t==="mvd","Montevideo · radares fijos",false)+grp("po",r=>r.t==="port","Montevideo · tramos portátiles",false)+grp("us",r=>!Z[r.t]||r.t==="user","Marcados por vos",true);
   save();buildConn();drawRadars()}
+$("conn").addEventListener("change",e=>{const i=e.target;if(i.classList&&i.classList.contains("tl")){const v=+i.value;if(v>=20&&v<=160)TL[i.dataset.ck]=v;else delete TL[i.dataset.ck];try{localStorage.setItem("radar-ruta-tl",JSON.stringify(TL))}catch(x){}}});
 $("conn").addEventListener("toggle",e=>{const d=e.target;if(d.dataset&&d.dataset.g){const was=listOpen[d.dataset.g];listOpen[d.dataset.g]=d.open;if(d.open&&!d.querySelector(".it")&&was!==true)render()}},true);
 $("list").addEventListener("toggle",e=>{const d=e.target;if(d.dataset&&d.dataset.g){const was=listOpen[d.dataset.g];listOpen[d.dataset.g]=d.open;if(d.open&&!d.querySelector(".it")&&was!==true)render()}},true);
 $("list").addEventListener("click",e=>{const ok=e.target.dataset.ok,del=e.target.dataset.del;
@@ -306,7 +309,7 @@ if(window.L){
 }
 function zoneLine(r){const m=rad(r),pts=routeLine.filter(([a,b])=>dSegPts(a,b,[r.la,r.lo],[r.la2,r.lo2])<=m+15);return pts.length>1?pts:[[r.la,r.lo],[r.la2,r.lo2]]}
 function drawRadars(){if(!map)return;layers.forEach(l=>map.removeLayer(l));layers=[];
-  CONN.forEach(c=>{const real=c.ru===200||!!CR[ckey(c)];layers.push(L.polyline(tramoLine(c),{color:"#ff3b3b",weight:real?7:3,opacity:real?.5:.35,dashArray:real?null:"6 8",lineCap:"round"}).bindTooltip(`Tramo MTOP km ${fk(c.f)} → km ${fk(c.t)} (${(c.t-c.f).toFixed(1).replace(".",",")} km) · ${c.a.n} → ${c.b.n}`).addTo(map))});
+  CONN.forEach(c=>{const real=c.ru===200||!!CR[ckey(c)];layers.push(L.polyline(tramoLine(c),{color:"#ff3b3b",weight:real?7:3,opacity:real?.5:.35,dashArray:real?null:"6 8",lineCap:"round"}).bindTooltip(`Posible tramo de promedio (no activo) km ${fk(c.f)} → km ${fk(c.t)} (${(c.t-c.f).toFixed(1).replace(".",",")} km) · ${c.a.n} → ${c.b.n}`).addTo(map))});
   R.forEach(r=>{const z=zt(r);
     if(r.pts){if(S.pon)layers.push(L.polyline(r.pts,{color:z.col,weight:6,opacity:.75,dashArray:"8 8"}).bindTooltip(r.n).addTo(map));return}
     if(r.la2!=null)layers.push(L.polyline(zoneLine(r),{color:z.col,weight:9,opacity:.85,lineCap:"round"}).bindTooltip(r.n+" · "+r.k).addTo(map));
@@ -398,37 +401,40 @@ function update(p){
     $("rlim").textContent=(best.lim?"Máxima "+best.lim+" km/h":"Máxima: mirá el cartel")+" · "+z.lbl;prevD={[bi]:bd}}
   else{if(pi>=0)state="pur"}
   // tramo MTOP entre dos radares: pantalla roja en todo el recorrido
-  let tr=null;if(S.tramo&&state!=="red"){tr=inTramo(p);if(tr)state="red"}
+  const inRadar=state==="red";let tr=S.tramo?inTramo(p):null;if(tr&&!inRadar)state="red";
   // promedio dentro de la zona
   const now=p.t||Date.now();
-  if(state==="red"&&!tr){if(!zone||zone.i!==bi)zone={i:bi,t0:now,tl:now,dist:0};else{zone.dist+=step;zone.tl=now}
-    const s=(zone.tl-zone.t0)/1000;$("avg").textContent=s>2&&zone.dist>10?"Promedio en la zona: "+Math.round(zone.dist/s*3.6)+" km/h":"Midiendo promedio…"}
+  if(inRadar){if(!zone||zone.i!==bi)zone={i:bi,t0:now,tl:now,dist:0};else{zone.dist+=step;zone.tl=now}
+    const s=(zone.tl-zone.t0)/1000;if(!tr)$("avg").textContent=s>2&&zone.dist>10?"Promedio en la zona: "+Math.round(zone.dist/s*3.6)+" km/h":"Midiendo promedio…"}
   else if(zone){const s=(zone.tl-zone.t0)/1000,v=s>2?Math.round(zone.dist/s*3.6):null;$("avg").textContent=v?"Última zona ("+R[zone.i]?.n+"): promedio "+v+" km/h":"";if(v)setTimeout(()=>say("Promedio en la zona, "+v),1600);zone=null}
   else if(state==="pur")$("avg").textContent="Tramo portátil: "+R[pi].n;
   if(tr||(state!=="red"&&state!=="pur")){const cc=tr||curConn(p);if(cc){const c=cc.c;
     if(!conn||conn.c!==c)conn={c,t0:now,dist:0};else conn.dist+=step;
     const s=(now-conn.t0)/1000,v=s>5&&conn.dist>50?Math.round(conn.dist/s*3.6):null;
-    $("avg").textContent=`Tramo MTOP km ${fk(c.f)} → ${fk(c.t)} (${(c.t-c.f).toFixed(1).replace(".",",")} km) · ${fmt(Math.min(cc.da,cc.db))} al radar`+(v?` · promedio ${v} km/h`:"");conn.v=v}
+    const ml=tlim(c),hi=v&&ml&&v>ml;
+    $("avg").innerHTML=`Posible tramo km ${fk(c.f)} → ${fk(c.t)} (${(c.t-c.f).toFixed(1).replace(".",",")} km) · ${fmt(Math.min(cc.da,cc.db))} al radar`+(v?` · <b style="color:${hi?"var(--red)":"var(--grn)"}">promedio ${v} km/h</b>`+(ml?` / máx ${ml}`:""):"");
+    if(hi&&!conn.warned&&tr){conn.warned=true;beep(1000,140,2);say("Tu promedio en el tramo es "+v+", más que la máxima de "+ml)}if(!hi)conn.warned=false;conn.v=v}
     else if(conn){if(conn.inT&&conn.v){const v=conn.v;setTimeout(()=>say("Fin del tramo. Promedio "+v),1200);$("avg").textContent="Fin del tramo · promedio "+v+" km/h"}conn=null}}
   if(conn)conn.inT=!!tr;
   // exceso de velocidad
   const lim=state==="red"&&best.lim?best.lim:(S.gon?S.glim:null);
   const over=overCheck(sr,lim);
   document.body.classList.toggle("over",!!over);
-  if(state!==lastState){document.body.className=state+(over?" over":"");
-    if(state==="red"&&tr){$("status").textContent="TRAMO MTOP km "+fk(tr.c.f)+" → "+fk(tr.c.t)+" — no aceleres";beep(880,180,3);say("Entrás al tramo de velocidad promedio, "+tr.c.a.n+" a "+tr.c.b.n)}
+  const sk=state+(inRadar?"R"+bi:tr?"T":"");
+  if(sk!==lastState){document.body.className=state+(over?" over":"");
+    if(state==="red"&&tr&&!inRadar){$("status").textContent="Posible tramo de promedio km "+fk(tr.c.f)+" → "+fk(tr.c.t)+" (todavía no activo)";beep(880,180,3);say("Entrás a un posible tramo de velocidad promedio, "+tr.c.a.n+" a "+tr.c.b.n+". Todavía no está activo")}
     else if(state==="red"){$("status").textContent=(best.t==="mtop"?"RADAR MTOP":best.t==="cam"?"RADAR CAMINERA":"RADAR")+" — no aceleres";beep(880,180,3);say((best.la2!=null?"Entrás al tramo de radar":"Radar")+(best.lim?", máxima "+best.lim:", bajá la velocidad"))}
     if(state==="amb"){const dd=Math.max(0,eff),txt=dd>1500?"dos kilómetros":dd>700?"un kilómetro":Math.max(100,Math.round(dd/100)*100)+" metros";$("status").textContent="Radar a "+fmt(dd)+" — bajá la velocidad";beep(660,220,2);say("Radar a "+txt+", "+best.n)}
     if(state==="pur"){$("status").textContent="Tramo de control portátil — puede haber radar";beep(600,160,2);say("Tramo de control portátil")}
-    if(state==="grn"){$("status").textContent="Sin radar cerca";if(lastState==="red")beep(520,160,1)}
-    lastState=state}
+    if(state==="grn"){$("status").textContent="Sin radar cerca";if(lastState.startsWith("red"))beep(520,160,1)}
+    lastState=sk}
   if(over){$("status").textContent="¡BAJÁ! "+Math.round(kmh)+" km/h"+(state==="red"&&best.lim?" en zona de "+best.lim:" · límite "+lim);
     if(now-lastOver>5000){lastOver=now;beep(1200,120,3);say("Bajá la velocidad")}}
   else if(document.body.dataset.over==="1")document.body.className=state;
   document.body.dataset.over=over?"1":"";
   if(!over&&state==="grn")$("status").textContent="Sin radar cerca";
   if(!over&&state==="amb")$("status").textContent="Radar a "+fmt(Math.max(0,eff))+" — "+best.n;
-  if(!over&&tr)$("status").textContent="TRAMO MTOP km "+fk(tr.c.f)+" → "+fk(tr.c.t)+" — no aceleres";
+  if(!over&&tr&&!inRadar)$("status").textContent="Posible tramo de promedio km "+fk(tr.c.f)+" → "+fk(tr.c.t)+" (todavía no activo)";
   if(watch!==null||simT)flash(state==="grn"?(S.gon?"Aviso general a "+S.glim+" km/h":"Respetá la máxima de la ruta"):(state==="pur"?R[pi].n:best.k||best.n));
   $("gdot").className="dot on";$("gtxt").textContent=(sr.why&&/impreciso/.test(sr.why)?"GPS impreciso":"GPS activo")+(p.acc?" ±"+Math.round(p.acc)+" m":"");
   $("where").textContent=p.la.toFixed(4)+", "+p.lo.toFixed(4);
