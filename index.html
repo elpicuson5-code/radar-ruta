@@ -53,6 +53,25 @@ body.over .spd{background:var(--red);color:#fff;animation:blink .6s infinite alt
 .row0{display:flex;gap:8px;align-items:flex-start;justify-content:space-between}
 #only{flex:none;min-height:40px;border-radius:20px;padding:0 14px;font-size:13px;background:var(--panel);color:var(--ink);box-shadow:0 6px 24px rgba(0,0,0,.45)}
 #only.on{background:var(--red);color:#fff}
+.dest .gob{min-height:44px;border-radius:22px;background:var(--cyan);color:#062432;padding:0 18px;font-size:15px}
+.srch{display:none;background:var(--panel);border-radius:20px;padding:8px;box-shadow:0 6px 24px rgba(0,0,0,.45)}.srch.open{display:block}
+.srch .sr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}.srch input{min-height:44px;border-radius:14px;border:1px solid var(--line);background:#11151a;padding:0 12px;font-size:16px;color:var(--ink)}
+#sres{display:grid;gap:6px;margin-top:6px;max-height:40vh;overflow:auto}#sres button{text-align:left;border-radius:12px;font-weight:600;font-size:14px;padding:10px 12px;min-height:44px}
+.navb{display:none;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;background:#1f6f4a;border-radius:22px;padding:10px 12px;box-shadow:0 6px 24px rgba(0,0,0,.45)}.navb.open{display:grid}
+.nava{font-size:40px;line-height:1;width:52px;text-align:center}.navd{font-size:26px;font-weight:800;line-height:1.05}.navt{font-weight:700;font-size:16px;line-height:1.2}.nave{font-size:13px;opacity:.85;margin-top:2px}
+#navx{min-height:40px;border-radius:20px;background:rgba(0,0,0,.25);padding:0 12px}
+.spdw{position:relative;flex:none}
+.lims{display:none;position:absolute;left:-4px;top:-62px;width:58px;height:58px;border-radius:50%;background:#fff;border:6px solid #e5262b;place-items:center;color:#111;box-shadow:0 4px 14px rgba(0,0,0,.5)}
+.lims b{font-size:22px;font-weight:900;font-variant-numeric:tabular-nums}
+body.over .lims{animation:blink .6s infinite alternate}
+.sheet{position:fixed;inset:0;z-index:1050;background:rgba(10,12,16,.6);display:none;align-items:flex-end}.sheet.open{display:flex}
+.shw{width:100%;max-width:600px;margin:0 auto;background:var(--panel);border-radius:24px 24px 0 0;padding:16px 16px max(20px,env(safe-area-inset-bottom))}
+.shw h3{margin:0 0 12px;font-size:20px}.repg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.repg button{min-height:92px;border-radius:18px;display:grid;place-items:center;gap:4px;font-size:34px;padding:8px}.repg button span{font-size:13px;font-weight:700}
+.ask{position:fixed;z-index:1040;left:12px;right:12px;bottom:calc(150px + env(safe-area-inset-bottom));display:none;gap:8px;align-items:center;background:var(--panel);border-radius:20px;padding:10px 12px;box-shadow:0 6px 24px rgba(0,0,0,.5)}.ask.open{display:flex}
+.ask span{flex:1;font-weight:700}.ask button{min-height:44px;border-radius:14px}#asky{background:var(--grn);color:#06240f}
+.toast{position:fixed;z-index:1045;left:50%;transform:translateX(-50%);top:calc(150px + env(safe-area-inset-top));display:none;background:#2a2410;color:#ffd98a;border-radius:18px;padding:10px 16px;font-weight:700;box-shadow:0 6px 24px rgba(0,0,0,.5);max-width:92vw;text-align:center}.toast.open{display:block}
+.repi{font-size:26px;line-height:34px;text-align:center;filter:drop-shadow(0 2px 3px #000)}
 .pill{justify-self:start;max-width:100%;background:var(--panel);border-radius:22px;padding:9px 14px;font-weight:800;font-size:clamp(17px,4.8vw,22px);line-height:1.15;color:var(--st);box-shadow:0 6px 24px rgba(0,0,0,.45)}
 .pill small{display:block;font-weight:500;font-size:13px;color:var(--mute);margin-top:2px}
 </style>
@@ -62,9 +81,12 @@ body.over .spd{background:var(--red);color:#fff;animation:blink .6s infinite alt
 <div class="top">
   <div class="dest">
     <select id="dest" aria-label="Destino"></select>
-    <a id="waze" class="wz" href="#" rel="noopener">Waze</a>
-    <a id="gmap" href="#" rel="noopener">Maps</a>
+    <button id="go" class="gob">Ir</button>
+    <a id="waze" href="#" rel="noopener">Waze</a>
+    <a id="gmap" href="#" rel="noopener" style="display:none">Maps</a>
   </div>
+  <div id="srch" class="srch"><div class="sr"><input id="sq" type="search" placeholder="Dirección, lugar o ciudad en Uruguay" aria-label="Buscar dirección"><button id="sgo">Buscar</button></div><div id="sres"></div></div>
+  <div id="navb" class="navb" role="status"><div id="nava" class="nava">⬆</div><div class="navm"><div id="navd" class="navd"></div><div id="navt" class="navt"></div><div id="nave" class="nave"></div></div><button id="navx" aria-label="Cancelar navegación">✕</button></div>
   <div class="row0"><div class="pill" id="pill"><span id="status">Tocá «Empezar» para activar el GPS</span><small id="sub">Radares oficiales MTOP, Caminera e Intendencia de Montevideo</small></div><button id="only" aria-pressed="false">Alertas: todas</button></div>
 </div>
 
@@ -90,7 +112,7 @@ body.over .spd{background:var(--red);color:#fff;animation:blink .6s infinite alt
 </style>
 <div class="bot">
   <div class="row1">
-    <div class="spd" aria-label="Velocidad"><div><b id="spd">--</b><span>km/h</span></div></div>
+    <div class="spdw"><div id="lims" class="lims" aria-label="Velocidad máxima de la calle"><b id="limv"></b></div><div class="spd" aria-label="Velocidad"><div><b id="spd">--</b><span>km/h</span></div></div></div>
     <div class="card">
       <div class="k">Próximo radar</div>
       <div class="d" id="dist">--</div>
@@ -101,8 +123,8 @@ body.over .spd{background:var(--red);color:#fff;animation:blink .6s infinite alt
   </div>
   <div class="btns">
     <button id="start">Empezar</button>
+    <button id="rep">⚠️ Reportar</button>
     <button id="here">📍 Radar</button>
-    <button id="sim">Probar</button>
     <button id="more">Lista</button>
   </div>
   <div class="gps"><span class="dot" id="gdot"></span><span id="gtxt">GPS apagado</span> · <span id="where">—</span> · <span id="ddist">—</span></div>
@@ -144,6 +166,10 @@ textarea{width:100%;min-height:110px;background:#11151a;border:1px solid var(--l
 #help ol{padding-left:22px;margin:8px 0}#help li{margin:8px 0}
 #help .why{background:#2a2410;color:#ffd98a;border-radius:12px;padding:10px 12px;font-size:14px;margin:8px 0}
 </style>
+<div id="repsh" class="sheet" role="dialog" aria-label="Reportar"><div class="shw"><h3>¿Qué querés reportar acá?</h3><div class="repg">
+ <button data-ty="pol">🚓<span>Control policial</span></button><button data-ty="rad">📷<span>Radar móvil</span></button><button data-ty="acc">💥<span>Accidente</span></button><button data-ty="pel">⚠️<span>Peligro</span></button><button data-ty="tra">🚗<span>Tránsito</span></button><button id="repc">✕<span>Cancelar</span></button></div></div></div>
+<div id="ask" class="ask" role="dialog" aria-label="Confirmar reporte"><span id="askt"></span><button id="asky">Sí</button><button id="askn">Ya no</button></div>
+<div id="toast" class="toast" role="status"></div>
 <div id="help" role="dialog" aria-label="Activar ubicación">
  <div class="hw">
   <h2>Activá la ubicación</h2>
@@ -173,9 +199,11 @@ textarea{width:100%;min-height:110px;background:#11151a;border:1px solid var(--l
     <label><input type="checkbox" id="pon"> Avisar tramos portátiles de Montevideo</label>
     <label><input type="checkbox" id="monly"> Alertas solo de radares MTOP (ignora Caminera, Intendencia y portátiles)</label>
     <label><input type="checkbox" id="ahead" checked> Avisar solo los radares que tengo adelante (según hacia dónde voy)</label>
+    <label><input type="checkbox" id="osm"> Mostrar la velocidad máxima de la calle (datos de OpenStreetMap; puede faltar en algunas calles)</label>
+    <label><input type="checkbox" id="share"> Compartir mis reportes y ver los de otros usuarios (servicio público y anónimo ntfy.sh: solo se envía tipo, lugar y hora del reporte)</label>
     <label><input type="checkbox" id="tramo" checked> Pantalla roja en los posibles tramos de promedio entre radares MTOP (todavía no activos)</label>
   </div>
-  <div class="r2"><button id="mute">Sonido: sí</button><button id="add">+ Radar en mi posición</button><button id="reset">Restaurar lista</button></div>
+  <div class="r2"><button id="sim">Probar (simulación)</button><button id="mute">Sonido: sí</button><button id="add">+ Radar en mi posición</button><button id="reset">Restaurar lista</button></div>
   <h3 style="margin:18px 0 6px">Posibles tramos de velocidad promedio (radar MTOP → radar MTOP)</h3>
   <p class="note"><b>Ninguno está activo todavía:</b> hoy en Uruguay ningún radar multa por velocidad promedio. Son los radares MTOP consecutivos de la misma ruta, con su kilómetro oficial: si el MTOP activa el sistema, lo más probable es que use pares así. Podés cargar la máxima de cada tramo (casillero «máx») y la app compara tu promedio con esa velocidad. En el mapa son los tramos rojos siguiendo la ruta (la primera vez que los ves, la forma exacta del camino se descarga y queda guardada). Se descartan los pares donde el km oficial no coincide con la ubicación del equipo. Hoy ningún organismo publicó cuáles pares miden velocidad promedio: el MTOP lo está evaluando y Maldonado va a probarlo en la Perimetral. Si lo activan, lo más probable es que usen pares como estos. El vigilante diario te avisa si se publican.</p>
   <div class="list" id="conn"></div>
@@ -206,7 +234,7 @@ const KEY="radar-ruta-v6",$=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const zt=r=>Z[r.t]||Z.user;
 let R=[],pos=null,watch=null,simT=null,sound=true,wake=null,ac=null,lastState="",prevD={},lastFix=null,zone=null,conn=null,lastOver=0;
-let S={gon:true,glim:90,pon:true,monly:false,ahead:true,tramo:true};
+let S={gon:true,glim:90,pon:true,monly:false,ahead:true,tramo:true,osm:true,share:true};
 
 // ---------- Geometría ----------
 function hv(a,b,c,d){const t=Math.PI/180,x=Math.sin((c-a)*t/2)**2+Math.cos(a*t)*Math.cos(c*t)*Math.sin((d-b)*t/2)**2;return 12742000*Math.asin(Math.sqrt(x))}
@@ -417,7 +445,7 @@ function update(p){
     else if(conn){if(conn.inT&&conn.v){const v=conn.v;setTimeout(()=>say("Fin del tramo. Promedio "+v),1200);$("avg").textContent="Fin del tramo · promedio "+v+" km/h"}conn=null}}
   if(conn)conn.inT=!!tr;
   // exceso de velocidad
-  const lim=state==="red"&&best.lim?best.lim:(S.gon?S.glim:null);
+  const lim=state==="red"&&best&&best.lim?best.lim:(osmLim||(S.gon?S.glim:null));
   const over=overCheck(sr,lim);
   document.body.classList.toggle("over",!!over);
   const sk=state+(inRadar?"R"+bi:tr?"T":"");
@@ -439,7 +467,7 @@ function update(p){
   $("gdot").className="dot on";$("gtxt").textContent=(sr.why&&/impreciso/.test(sr.why)?"GPS impreciso":"GPS activo")+(p.acc?" ±"+Math.round(p.acc)+" m":"");
   $("where").textContent=p.la.toFixed(4)+", "+p.lo.toFixed(4);
   if(map){if(!me)me=L.circleMarker([p.la,p.lo],{radius:9,color:"#fff",weight:3,fillColor:"#33ccff",fillOpacity:1}).addTo(map);else me.setLatLng([p.la,p.lo]);if(follow)map.setView([p.la,p.lo],Math.max(map.getZoom(),15),{animate:false})}
-  showDest()}
+  showDest();for(const f of HOOKS){try{f(p,kmh)}catch(e){}}}
 
 function stopAll(){if(watch!==null){navigator.geolocation.clearWatch(watch);watch=null}if(simT){clearInterval(simT);simT=null}
   try{wake&&wake.release()}catch(e){}$("start").textContent="Empezar";$("start").className="";$("sim").textContent="Probar";
@@ -453,7 +481,7 @@ $("hclose").onclick=()=>$("help").classList.remove("open");
 $("hretry").onclick=()=>{$("help").classList.remove("open");location.reload()};
 if(inApp)setTimeout(()=>showHelp("Parece que abriste la app dentro de otra aplicación. Para usar el GPS abrila en Safari."),600);
 $("start").onclick=()=>{
-  if(watch!==null){stopAll();return}if(simT)stopAll();
+  if(watch!==null||simT){stopAll();return}
   unlockAudio();lockScreen();
   if(!("geolocation" in navigator)){$("status").textContent="Este navegador no tiene GPS";return}
   $("status").textContent="Buscando señal GPS…";
@@ -471,7 +499,7 @@ $("start").onclick=()=>{
 
 // Simulación: Interbalnearia a 90 km/h (10× más rápido); a los 30 s sube a 110 para probar el aviso de exceso
 $("sim").onclick=()=>{
-  if(simT){stopAll();return}if(watch!==null)stopAll();
+  if(simT){stopAll();return}if(watch!==null)stopAll();$("panel").classList.remove("open");$("start").textContent="Parar simulación";$("start").className="stop";
   unlockAudio();lockScreen();
   const pts=routeLine.filter(p=>p[1]>-56.02);let seg=0,f=0,t=Date.now(),n=0;const dt=.5;
   simT=setInterval(()=>{n++;const kmh=n>60&&n<90?110:90;let move=kmh/3.6*10*dt;
@@ -511,6 +539,125 @@ $("load").onclick=()=>{try{const v=JSON.parse($("json").value);if(!Array.isArray
   render();$("load").textContent="Cargada"}catch(e){$("load").textContent="Texto inválido"}};
 
 load();render();setDest();
+// ================= FUNCIONES TIPO WAZE =================
+const HOOKS=[];
+// ---------- Navegación ----------
+let nav=null,navLayer=null,navBusy=false;
+const OSRM="https://router.project-osrm.org/route/v1/driving/";
+const MOD={left:"a la izquierda",right:"a la derecha","slight left":"levemente a la izquierda","slight right":"levemente a la derecha","sharp left":"cerrado a la izquierda","sharp right":"cerrado a la derecha",straight:"derecho",uturn:"en U"};
+const ARW={left:"⬅",right:"➡","slight left":"↖","slight right":"↗","sharp left":"↙","sharp right":"↘",straight:"⬆",uturn:"↩"};
+function instr(s){const m=s.maneuver,mod=m.modifier||"straight",n=s.name?(" por "+s.name):"";
+  switch(m.type){
+    case"depart":return"Salí"+n;
+    case"arrive":return"Llegaste a destino";
+    case"roundabout":case"rotary":case"roundabout turn":return"En la rotonda, tomá la "+(m.exit?m.exit+"ª salida":"salida")+n;
+    case"exit roundabout":case"exit rotary":return"Salí de la rotonda"+n;
+    case"merge":return"Incorporate "+(MOD[mod]||"")+n;
+    case"on ramp":return"Tomá el acceso "+(MOD[mod]||"")+n;
+    case"off ramp":return"Tomá la salida "+(MOD[mod]||"")+n;
+    case"fork":return"En la bifurcación, mantenete "+(MOD[mod]||"")+n;
+    case"end of road":return"Al final de la calle, doblá "+(MOD[mod]||"")+n;
+    case"continue":case"new name":return mod==="straight"?"Seguí derecho"+n:"Seguí "+(MOD[mod]||"")+n;
+    default:return mod==="straight"?"Seguí derecho"+n:(mod==="uturn"?"Pegá la vuelta en U"+n:"Doblá "+(MOD[mod]||"")+n)}}
+function sayInstr(t,d){say((d>=1000?"En "+(d/1000).toFixed(1).replace(".",",")+" kilómetros, ":d>=60?"En "+(Math.round(d/50)*50)+" metros, ":"")+t)}
+function cum(P){const c=[0];for(let i=1;i<P.length;i++)c.push(c[i-1]+hv(P[i-1][0],P[i-1][1],P[i][0],P[i][1]));return c}
+function project(p,P,C,from){let best={d:1e12,along:0,i:0};const a=Math.max(0,from-30),b=Math.min(P.length-1,from+400);
+  for(let i=a+1;i<=b;i++){const A=P[i-1],B=P[i],k=111320,cx=Math.cos(p.la*Math.PI/180),ax=(A[1]-p.lo)*k*cx,ay=(A[0]-p.la)*k,bx=(B[1]-p.lo)*k*cx,by=(B[0]-p.la)*k,dx=bx-ax,dy=by-ay,L=dx*dx+dy*dy;let f=L?-(ax*dx+ay*dy)/L:0;f=Math.max(0,Math.min(1,f));const d=Math.hypot(ax+f*dx,ay+f*dy);
+    if(d<best.d)best={d,along:C[i-1]+f*(C[i]-C[i-1]),i:i-1}}return best}
+async function routeTo(D,silent){if(!pos){flash("Tocá «Empezar» para tener tu ubicación y después «Ir»");return}if(navBusy)return;navBusy=true;
+  try{const r=await fetch(`${OSRM}${pos.lo},${pos.la};${D.lo},${D.la}?overview=full&geometries=geojson&steps=true`);const j=await r.json();
+    if(!j.routes||!j.routes[0])throw 0;const R0=j.routes[0];const P=R0.geometry.coordinates.map(([lo,la])=>[la,lo]),C=cum(P);
+    const steps=[];let acc=0;R0.legs[0].steps.forEach(s=>{steps.push({at:acc,txt:instr(s),mod:s.maneuver.modifier||"straight",type:s.maneuver.type,said:{}});acc+=s.distance});
+    nav={D,P,C,steps,dist:R0.distance,dur:R0.duration,idx:0,off:0,lastRe:Date.now(),done:false};
+    if(map){navLayer&&map.removeLayer(navLayer);navLayer=L.polyline(P,{color:"#33ccff",weight:8,opacity:.85}).addTo(map);navLayer.bringToBack();if(!silent)map.fitBounds(navLayer.getBounds(),{padding:[40,40]})}
+    $("navb").classList.add("open");if(!silent){say("Ruta a "+D.n+": "+Math.round(R0.distance/1000)+" kilómetros, "+Math.round(R0.duration/60)+" minutos")}navTick(pos,null)}
+  catch(e){flash("No pude calcular la ruta (sin internet o servicio ocupado). Probá de nuevo.")}finally{navBusy=false}}
+function navStop(){nav=null;$("navb").classList.remove("open");if(map&&navLayer){map.removeLayer(navLayer);navLayer=null}}
+function navTick(p){if(!nav||nav.done)return;const pr=project(p,nav.P,nav.C,nav.idx);nav.idx=pr.i;
+  // fuera de ruta → recalcular
+  if(pr.d>70&&(p.acc||99)<=40){nav.off++;if(nav.off>=3&&Date.now()-nav.lastRe>12000){nav.lastRe=Date.now();say("Recalculando");routeTo(nav.D,true);return}}else nav.off=0;
+  const left=Math.max(0,nav.dist-pr.along);
+  if(hv(p.la,p.lo,nav.D.la,nav.D.lo)<40||left<30){nav.done=true;$("navt").textContent="Llegaste a "+nav.D.n;$("navd").textContent="";$("nava").textContent="🏁";say("Llegaste a destino");setTimeout(navStop,8000);return}
+  let k=nav.steps.findIndex(s=>s.at>pr.along+5);if(k<0)k=nav.steps.length-1;const s=nav.steps[k],dd=Math.max(0,s.at-pr.along);
+  $("nava").textContent=s.type==="arrive"?"🏁":(/roundabout|rotary/.test(s.type)?"⟳":(ARW[s.mod]||"⬆"));
+  $("navt").textContent=s.txt;$("navd").textContent=fmt(dd);
+  const eta=new Date(Date.now()+nav.dur*(left/nav.dist)*1000);$("nave").textContent=fmt(left)+" · llegás "+eta.toLocaleTimeString("es-UY",{hour:"2-digit",minute:"2-digit"});
+  const far=s.at-(nav.steps[k-1]?nav.steps[k-1].at:0)>3000?1000:400;
+  if(dd<=far&&dd>far*.6&&!s.said.a){s.said.a=1;sayInstr(s.txt,dd)}
+  if(dd<=70&&!s.said.b){s.said.b=1;s.said.a=1;say((s.type==="arrive"?"":"Ahora, ")+s.txt.charAt(0).toLowerCase()+s.txt.slice(1))}}
+HOOKS.push(navTick);
+// búsqueda de dirección (OpenStreetMap / Nominatim)
+async function geoSearch(q){const r=await fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=uy&limit=5&accept-language=es&q="+encodeURIComponent(q));return(await r.json()).map(x=>({n:x.display_name.split(",").slice(0,3).join(","),la:+x.lat,lo:+x.lon}))}
+
+// ---------- Cartel de velocidad máxima (OpenStreetMap) ----------
+let osmLim=null,limAt=null,limBusy=false,LIMC={};try{LIMC=JSON.parse(localStorage.getItem("radar-ruta-lim")||"{}")}catch(e){}
+const OVP=["https://overpass-api.de/api/interpreter","https://overpass.private.coffee/api/interpreter","https://maps.mail.ru/osm/tools/overpass/api/interpreter"];
+function limKey(la,lo){return(Math.round(la*1500)/1500).toFixed(4)+","+(Math.round(lo*1500)/1500).toFixed(4)}
+function showLim(v){osmLim=v;const e=$("lims");if(v){e.style.display="grid";$("limv").textContent=v}else e.style.display="none"}
+async function limTick(p,kmh){if(!S.osm){showLim(null);return}if((p.acc||99)>50)return;const key=limKey(p.la,p.lo);
+  if(LIMC[key]!==undefined){showLim(LIMC[key]);return}
+  if(limBusy||(limAt&&hv(limAt.la,limAt.lo,p.la,p.lo)<120&&Date.now()-limAt.t<20000))return;limBusy=true;limAt={la:p.la,lo:p.lo,t:Date.now()};
+  const q=`[out:json][timeout:8];way(around:35,${p.la.toFixed(5)},${p.lo.toFixed(5)})["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|motorway_link|trunk_link|primary_link)$"];out tags center;`;
+  for(const u of OVP){try{const c=new AbortController();const to=setTimeout(()=>c.abort(),9000);const r=await fetch(u+"?data="+encodeURIComponent(q),{signal:c.signal});clearTimeout(to);if(!r.ok)continue;const j=await r.json();
+      const ws=(j.elements||[]).map(w=>({v:parseInt(w.tags.maxspeed),hw:w.tags.highway,la:w.center&&w.center.lat,lo:w.center&&w.center.lon})).filter(w=>w.v>=10&&w.v<=130);
+      const anyRoad=(j.elements||[]).length>0;let v=null;
+      if(ws.length){ws.sort((a,b)=>hv(p.la,p.lo,a.la,a.lo)-hv(p.la,p.lo,b.la,b.lo));v=ws[0].v}
+      if(anyRoad){LIMC[key]=v;const ks=Object.keys(LIMC);if(ks.length>3000)delete LIMC[ks[0]];try{localStorage.setItem("radar-ruta-lim",JSON.stringify(LIMC))}catch(e){}}
+      showLim(v);break}catch(e){}}
+  limBusy=false}
+HOOKS.push(limTick);
+
+// ---------- Reportes (locales y compartidos) ----------
+const RT={pol:{e:"🚓",n:"Control policial",min:90},rad:{e:"📷",n:"Radar móvil",min:180},acc:{e:"💥",n:"Accidente",min:120},pel:{e:"⚠️",n:"Peligro en la vía",min:180},tra:{e:"🚗",n:"Tránsito",min:45}};
+const TOPIC="https://ntfy.sh/radar-ruta-uy-rep-9q4k7x";
+let REP=[];try{REP=JSON.parse(localStorage.getItem("radar-ruta-rep")||"[]")}catch(e){}
+let repLayers=[],lastPost=0,repSaid={},askId=null;
+const uid=()=>Math.random().toString(36).slice(2,10);
+function repSave(){try{localStorage.setItem("radar-ruta-rep",JSON.stringify(REP))}catch(e){}}
+function repAlive(r){return Date.now()-r.ts<RT[r.ty].min*60000&&(r.no||0)<2}
+function repPrune(){REP=REP.filter(repAlive);repSave()}
+function repValid(m){return m&&RT[m.ty]&&typeof m.la==="number"&&typeof m.lo==="number"&&m.la<-30&&m.la>-35.2&&m.lo>-58.6&&m.lo<-53&&typeof m.id==="string"&&m.id.length<=12&&typeof m.ts==="number"&&m.ts<Date.now()+300000&&Date.now()-m.ts<4*3600000}
+function repApply(m,mine){if(!repValid(m))return;const r=REP.find(x=>x.id===m.id);
+  if(m.act==="new"){if(!r)REP.push({id:m.id,ty:m.ty,la:m.la,lo:m.lo,h:m.h,ts:m.ts,mine:!!mine,yes:0,no:0})}
+  else if(r){if(m.act==="yes"){r.yes++;r.ts=Math.max(r.ts,m.ts)}if(m.act==="no")r.no++}
+  repPrune();drawReps()}
+async function repPost(m){repApply(m,true);if(!S.share)return;try{await fetch(TOPIC,{method:"POST",body:JSON.stringify(m)})}catch(e){}}
+async function repPoll(){if(!S.share)return;try{const t=await (await fetch(TOPIC+"/json?poll=1&since=4h")).text();t.split("\n").forEach(l=>{if(!l.trim())return;try{const o=JSON.parse(l);if(o.event==="message"&&o.message.length<400)repApply(JSON.parse(o.message))}catch(e){}})}catch(e){}}
+let es=null;function repLive(){if(!S.share||es||!("EventSource" in window))return;try{es=new EventSource(TOPIC+"/sse");es.onmessage=ev=>{try{const o=JSON.parse(ev.data);if(o.event==="message"&&o.message.length<400){repApply(JSON.parse(o.message));const m=JSON.parse(o.message);if(m.act==="new"&&pos&&hv(pos.la,pos.lo,m.la,m.lo)<5000)toast(RT[m.ty].e+" Nuevo reporte cerca: "+RT[m.ty].n)}}catch(e){}}}catch(e){}}
+function drawReps(){if(!map)return;repLayers.forEach(l=>map.removeLayer(l));repLayers=REP.filter(repAlive).map(r=>L.marker([r.la,r.lo],{icon:L.divIcon({className:"repi",html:RT[r.ty].e,iconSize:[34,34]})}).bindTooltip(RT[r.ty].n+" · hace "+Math.round((Date.now()-r.ts)/60000)+" min"+(r.mine?" (tuyo)":"")+(r.yes?" · confirmado "+r.yes+"×":"")).addTo(map))}
+function toast(t){const e=$("toast");e.textContent=t;e.classList.add("open");clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove("open"),5000)}
+function repTick(p){repPrune();const ah=r=>{if(head==null)return true;const b=brg(p.la,p.lo,r.la,r.lo),df=Math.abs(((b-head+540)%360)-180);return df<=60};
+  for(const r of REP){const d=hv(p.la,p.lo,r.la,r.lo);
+    if(d<900&&d>150&&ah(r)&&!repSaid[r.id]){repSaid[r.id]=1;const t=RT[r.ty];toast(t.e+" "+t.n+" reportado a "+fmt(d));beep(740,160,2);say(t.n+" reportado a "+(d>700?"un kilómetro":Math.round(d/100)*100+" metros"))}
+    if(d<=120&&!r.mine&&askId!==r.id&&!repSaid[r.id+"q"]){repSaid[r.id+"q"]=1;askId=r.id;$("askt").textContent=RT[r.ty].e+" ¿Sigue ahí el "+RT[r.ty].n.toLowerCase()+"?";$("ask").classList.add("open");setTimeout(()=>{$("ask").classList.remove("open");askId=null},15000)}}}
+HOOKS.push(repTick);
+function openRep(){if(!pos){flash("Necesito tu ubicación: tocá «Empezar»");return}$("repsh").classList.add("open")}
+document.querySelectorAll("#repsh [data-ty]").forEach(b=>b.onclick=()=>{$("repsh").classList.remove("open");if(Date.now()-lastPost<60000){toast("Esperá un minuto entre reportes");return}lastPost=Date.now();
+  const ty=b.dataset.ty;repPost({v:1,act:"new",id:uid(),ty,la:+pos.la.toFixed(5),lo:+pos.lo.toFixed(5),h:head==null?null:Math.round(head),ts:Date.now()});toast(RT[ty].e+" "+RT[ty].n+" reportado"+(S.share?" y compartido":""));beep(990,120,1)});
+$("repc").onclick=()=>$("repsh").classList.remove("open");
+$("asky").onclick=()=>{const r=REP.find(x=>x.id===askId);if(r)repPost({v:1,act:"yes",id:r.id,ty:r.ty,la:r.la,lo:r.lo,ts:Date.now()});$("ask").classList.remove("open");askId=null};
+$("askn").onclick=()=>{const r=REP.find(x=>x.id===askId);if(r)repPost({v:1,act:"no",id:r.id,ty:r.ty,la:r.la,lo:r.lo,ts:Date.now()});$("ask").classList.remove("open");askId=null};
+$("rep").onclick=openRep;
+setInterval(()=>{repPoll();drawReps()},180000);
+
+// ---------- Destino: Ir / buscar ----------
+function curDest(){const v=dsel.value;if(v==="__s")return null;if(customDest&&v===customDest.n)return customDest;const d=DEST.find(x=>x[0]===v);return d?{n:d[0],la:d[1],lo:d[2]}:null}
+let customDest=null;
+(()=>{const o=document.createElement("option");o.value="__s";o.textContent="🔎 Buscar dirección…";dsel.insertBefore(o,dsel.firstChild)})();
+dsel.addEventListener("change",()=>{if(dsel.value==="__s"){$("srch").classList.add("open");$("sq").focus()}else $("srch").classList.remove("open")});
+$("sgo").onclick=async()=>{const q=$("sq").value.trim();if(q.length<3)return;$("sres").innerHTML='<p class="note">Buscando…</p>';
+  try{const L0=await geoSearch(q);$("sres").innerHTML=L0.length?L0.map((x,i)=>`<button data-i="${i}">${esc(x.n)}</button>`).join(""):'<p class="note">No encontré esa dirección en Uruguay.</p>';
+    $("sres").querySelectorAll("button").forEach(b=>b.onclick=()=>{const x=L0[+b.dataset.i];customDest=x;let o=[...dsel.options].find(o=>o.value===x.n);if(!o){o=document.createElement("option");o.value=x.n;o.textContent="📍 "+x.n;dsel.insertBefore(o,dsel.options[1])}dsel.value=x.n;
+      dest=[x.n,x.la,x.lo];$("waze").href=`https://waze.com/ul?ll=${x.la},${x.lo}&navigate=yes`;$("srch").classList.remove("open");showDest();if(map){destMk&&map.removeLayer(destMk);destMk=L.circleMarker([x.la,x.lo],{radius:9,color:"#fff",weight:3,fillColor:"#33ccff",fillOpacity:1}).bindTooltip("Destino: "+x.n).addTo(map)}})}
+  catch(e){$("sres").innerHTML='<p class="note">No pude buscar (sin internet o servicio ocupado).</p>'}};
+$("sq").addEventListener("keydown",e=>{if(e.key==="Enter")$("sgo").click()});
+$("go").onclick=()=>{const D=curDest();if(!D){$("srch").classList.add("open");return}if(watch===null&&!simT){$("start").click();flash("Buscando tu ubicación para armar la ruta…");const w=setInterval(()=>{if(pos){clearInterval(w);routeTo(D)}},1000);setTimeout(()=>clearInterval(w),30000);return}routeTo(D)};
+$("navx").onclick=()=>{navStop();say("Navegación cancelada")};
+// ajustes nuevos
+$("osm").checked=S.osm;$("osm").onchange=()=>{S.osm=$("osm").checked;saveSet();if(!S.osm)showLim(null)};
+$("share").checked=S.share;$("share").onchange=()=>{S.share=$("share").checked;saveSet();if(S.share){repPoll();repLive()}};
+repPoll();repLive();drawReps();
+
 }
 </script>
 </body>
